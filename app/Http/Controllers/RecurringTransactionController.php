@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\FinancialAccount;
 use App\Models\RecurringTransaction;
+use App\Models\TransactionCategory;
+use App\Rules\Own;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,9 +20,8 @@ class RecurringTransactionController extends Controller
     public function store(Request $request, NotificationService $notifications): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
-            'account_id' => ['required', 'integer', 'exists:financial_accounts,id'],
-            'category_id' => ['nullable', 'integer', 'exists:transaction_categories,id'],
+            'account_id' => ['required', 'integer', new Own(FinancialAccount::class)],
+            'category_id' => ['nullable', 'integer', new Own(TransactionCategory::class)],
             'amount' => ['required', 'numeric'],
             'currency_id' => ['required', 'integer', 'exists:currencies,id'],
             'type' => ['required', 'string', 'max:20'],
@@ -55,9 +57,8 @@ class RecurringTransactionController extends Controller
     public function update(Request $request, RecurringTransaction $recurringTransaction): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
-            'account_id' => ['sometimes', 'required', 'integer', 'exists:financial_accounts,id'],
-            'category_id' => ['sometimes', 'nullable', 'integer', 'exists:transaction_categories,id'],
+            'account_id' => ['sometimes', 'required', 'integer', new Own(FinancialAccount::class)],
+            'category_id' => ['sometimes', 'nullable', 'integer', new Own(TransactionCategory::class)],
             'amount' => ['sometimes', 'required', 'numeric'],
             'currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
             'type' => ['sometimes', 'required', 'string', 'max:20'],

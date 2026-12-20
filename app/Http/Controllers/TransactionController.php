@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\FinancialAccount;
+use App\Models\RecurringTransaction;
 use App\Models\Transaction;
+use App\Models\TransactionCategory;
+use App\Rules\Own;
 use App\Services\AccountBalanceService;
 use App\Services\NotificationService;
 use Carbon\CarbonImmutable;
@@ -23,18 +26,17 @@ class TransactionController extends Controller
     public function store(Request $request, NotificationService $notifications, AccountBalanceService $balances): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
-            'account_id' => ['required', 'integer', 'exists:financial_accounts,id'],
-            'category_id' => ['nullable', 'integer', 'exists:transaction_categories,id'],
+            'account_id' => ['required', 'integer', new Own(FinancialAccount::class)],
+            'category_id' => ['nullable', 'integer', new Own(TransactionCategory::class)],
             'amount' => ['required', 'numeric', 'gt:0'],
             'transaction_date' => ['required', 'date'],
             'description' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
             'type' => ['required', 'string', 'max:20'],
-            'transfer_account_id' => ['nullable', 'integer', 'exists:financial_accounts,id'],
+            'transfer_account_id' => ['nullable', 'integer', new Own(FinancialAccount::class)],
             'transfer_amount' => ['nullable', 'numeric', 'gt:0'],
             'is_recurring' => ['sometimes', 'boolean'],
-            'recurring_rule_id' => ['nullable', 'integer', 'exists:recurring_transactions,id'],
+            'recurring_rule_id' => ['nullable', 'integer', new Own(RecurringTransaction::class)],
         ]);
 
         $transaction = $balances->guard(
@@ -74,18 +76,17 @@ class TransactionController extends Controller
     public function update(Request $request, Transaction $transaction, AccountBalanceService $balances): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
-            'account_id' => ['sometimes', 'required', 'integer', 'exists:financial_accounts,id'],
-            'category_id' => ['sometimes', 'nullable', 'integer', 'exists:transaction_categories,id'],
+            'account_id' => ['sometimes', 'required', 'integer', new Own(FinancialAccount::class)],
+            'category_id' => ['sometimes', 'nullable', 'integer', new Own(TransactionCategory::class)],
             'amount' => ['sometimes', 'required', 'numeric', 'gt:0'],
             'transaction_date' => ['sometimes', 'required', 'date'],
             'description' => ['sometimes', 'nullable', 'string', 'max:255'],
             'notes' => ['sometimes', 'nullable', 'string'],
             'type' => ['sometimes', 'required', 'string', 'max:20'],
-            'transfer_account_id' => ['sometimes', 'nullable', 'integer', 'exists:financial_accounts,id'],
+            'transfer_account_id' => ['sometimes', 'nullable', 'integer', new Own(FinancialAccount::class)],
             'transfer_amount' => ['sometimes', 'nullable', 'numeric', 'gt:0'],
             'is_recurring' => ['sometimes', 'boolean'],
-            'recurring_rule_id' => ['sometimes', 'nullable', 'integer', 'exists:recurring_transactions,id'],
+            'recurring_rule_id' => ['sometimes', 'nullable', 'integer', new Own(RecurringTransaction::class)],
         ]);
 
         $transaction = DB::transaction(function () use ($transaction, $validated, $request, $balances): Transaction {

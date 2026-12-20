@@ -7,6 +7,7 @@ use App\Models\FinancialAccount;
 use App\Models\ImportedTransaction;
 use App\Models\Transaction;
 use App\Models\TransactionImport;
+use App\Rules\Own;
 use App\Services\AccountBalanceService;
 use App\Services\NotificationService;
 use App\Services\OpenRouterClient;
@@ -36,7 +37,7 @@ class TransactionImportController extends Controller
     public function analyze(Request $request, OpenRouterClient $openRouter): JsonResponse
     {
         $request->validate([
-            'account_id' => ['required', 'integer', 'exists:financial_accounts,id'],
+            'account_id' => ['required', 'integer', new Own(FinancialAccount::class)],
             'file' => ['required', 'file', 'max:10240', 'mimes:csv,txt,png,jpg,jpeg,webp'],
             'receipt_text' => ['nullable', 'string', 'max:10000'],
         ]);
@@ -562,8 +563,7 @@ class TransactionImportController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
-            'account_id' => ['required', 'integer', 'exists:financial_accounts,id'],
+            'account_id' => ['required', 'integer', new Own(FinancialAccount::class)],
             'file_name' => ['required', 'string', 'max:255'],
             'file_type' => ['required', 'string', 'max:50'],
             'status' => ['required', 'string', 'max:20'],
@@ -587,8 +587,7 @@ class TransactionImportController extends Controller
     public function update(Request $request, TransactionImport $transactionImport, NotificationService $notifications): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
-            'account_id' => ['sometimes', 'required', 'integer', 'exists:financial_accounts,id'],
+            'account_id' => ['sometimes', 'required', 'integer', new Own(FinancialAccount::class)],
             'file_name' => ['sometimes', 'required', 'string', 'max:255'],
             'file_type' => ['sometimes', 'required', 'string', 'max:50'],
             'status' => ['sometimes', 'required', 'string', 'max:20'],

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attachment;
+use App\Models\Transaction;
+use App\Rules\Own;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -16,8 +18,7 @@ class AttachmentController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
-            'transaction_id' => ['nullable', 'integer', 'exists:transactions,id'],
+            'transaction_id' => ['nullable', 'integer', new Own(Transaction::class)],
             'file_name' => ['required', 'string', 'max:255'],
             'file_path' => ['required', 'string', 'max:255'],
             'file_type' => ['required', 'string', 'max:100'],
@@ -38,8 +39,7 @@ class AttachmentController extends Controller
     public function update(Request $request, Attachment $attachment): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
-            'transaction_id' => ['sometimes', 'nullable', 'integer', 'exists:transactions,id'],
+            'transaction_id' => ['sometimes', 'nullable', 'integer', new Own(Transaction::class)],
             'file_name' => ['sometimes', 'required', 'string', 'max:255'],
             'file_path' => ['sometimes', 'required', 'string', 'max:255'],
             'file_type' => ['sometimes', 'required', 'string', 'max:100'],

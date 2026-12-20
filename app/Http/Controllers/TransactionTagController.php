@@ -16,7 +16,6 @@ class TransactionTagController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
             'name' => ['required', 'string', 'max:50'],
             'color' => ['nullable', 'string', 'max:7'],
         ]);
@@ -34,7 +33,6 @@ class TransactionTagController extends Controller
     public function update(Request $request, TransactionTag $transactionTag): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
             'name' => ['sometimes', 'required', 'string', 'max:50'],
             'color' => ['sometimes', 'nullable', 'string', 'max:7'],
         ]);

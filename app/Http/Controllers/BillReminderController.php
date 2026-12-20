@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\BillReminder;
+use App\Models\FinancialAccount;
+use App\Models\TransactionCategory;
+use App\Rules\Own;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,14 +20,13 @@ class BillReminderController extends Controller
     public function store(Request $request, NotificationService $notifications): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
             'name' => ['required', 'string', 'max:100'],
             'amount' => ['nullable', 'numeric'],
             'currency_id' => ['required', 'integer', 'exists:currencies,id'],
             'due_date' => ['required', 'date'],
             'frequency' => ['nullable', 'string', 'max:20'],
-            'category_id' => ['nullable', 'integer', 'exists:transaction_categories,id'],
-            'account_id' => ['nullable', 'integer', 'exists:financial_accounts,id'],
+            'category_id' => ['nullable', 'integer', new Own(TransactionCategory::class)],
+            'account_id' => ['nullable', 'integer', new Own(FinancialAccount::class)],
             'is_paid' => ['sometimes', 'boolean'],
             'paid_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
@@ -52,14 +54,13 @@ class BillReminderController extends Controller
     public function update(Request $request, BillReminder $billReminder, NotificationService $notifications): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'amount' => ['sometimes', 'nullable', 'numeric'],
             'currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
             'due_date' => ['sometimes', 'required', 'date'],
             'frequency' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'category_id' => ['sometimes', 'nullable', 'integer', 'exists:transaction_categories,id'],
-            'account_id' => ['sometimes', 'nullable', 'integer', 'exists:financial_accounts,id'],
+            'category_id' => ['sometimes', 'nullable', 'integer', new Own(TransactionCategory::class)],
+            'account_id' => ['sometimes', 'nullable', 'integer', new Own(FinancialAccount::class)],
             'is_paid' => ['sometimes', 'boolean'],
             'paid_at' => ['sometimes', 'nullable', 'date'],
             'notes' => ['sometimes', 'nullable', 'string'],

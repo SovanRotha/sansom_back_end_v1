@@ -45,6 +45,7 @@ class TelegramNotificationTest extends TestCase
         ]);
         $this->currency = Currency::query()->create(['code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
         $this->account = FinancialAccount::query()->create([
+            'user_id' => $this->user->id,
             'currency_id' => $this->currency->id,
             'name' => 'Daily <cash>',
             'account_type' => 'bank',

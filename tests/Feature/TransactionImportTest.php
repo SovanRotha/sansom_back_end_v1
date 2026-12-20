@@ -207,11 +207,10 @@ class TransactionImportTest extends TestCase
     public function test_another_users_category_is_rejected(): void
     {
         $response = $this->analyzeReceipt(self::RECEIPT_TEXT)->assertCreated();
-        $category = TransactionCategory::query()->create([
-            'user_id' => User::factory()->create()->id,
-            'name' => 'Private',
-            'type' => 'expense',
-        ]);
+        $user = auth()->user();
+        Sanctum::actingAs(User::factory()->create());
+        $category = TransactionCategory::query()->create(['name' => 'Private', 'type' => 'expense']);
+        Sanctum::actingAs($user);
 
         $this->commitFirstRow($response, ['category_id' => $category->id])
             ->assertUnprocessable()

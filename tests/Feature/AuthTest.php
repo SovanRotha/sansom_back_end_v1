@@ -73,7 +73,7 @@ class AuthTest extends TestCase
 
     public function test_api_resources_require_authentication(): void
     {
-        $this->getJson('/api/users')->assertUnauthorized();
+        $this->getJson('/api/admin/users')->assertUnauthorized();
         $this->getJson('/api/user-profiles')->assertUnauthorized();
     }
 

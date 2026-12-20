@@ -97,6 +97,8 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // Columns that fill in their own time must use UTC too, like the rest of the app.
+            'timezone' => 'UTC',
         ],
 
         'sqlsrv' => [

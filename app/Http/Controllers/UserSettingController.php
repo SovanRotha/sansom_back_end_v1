@@ -19,7 +19,7 @@ class UserSettingController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id', 'unique:user_settings,user_id'],
+            'user_id' => ['required', 'integer', Rule::in([$request->user()->id]), 'unique:user_settings,user_id'],
             'language' => ['sometimes', 'string', 'max:10'],
             'default_currency_id' => ['required', 'integer', 'exists:currencies,id'],
             'theme' => ['sometimes', 'string', 'max:20'],
@@ -47,7 +47,7 @@ class UserSettingController extends Controller
                 'sometimes',
                 'required',
                 'integer',
-                'exists:users,id',
+                Rule::in([$request->user()->id]),
                 Rule::unique('user_settings', 'user_id')->ignore($userSetting),
             ],
             'language' => ['sometimes', 'string', 'max:10'],

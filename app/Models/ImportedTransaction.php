@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\OwnerScope;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -14,6 +15,11 @@ class ImportedTransaction extends Model
     protected function casts(): array
     {
         return ['created_at' => 'datetime'];
+    }
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new OwnerScope(parent: 'import'));
     }
 
     public function import(): BelongsTo

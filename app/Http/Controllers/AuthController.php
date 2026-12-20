@@ -51,6 +51,11 @@ class AuthController extends Controller
                 'email' => ['The provided credentials are incorrect.'],
             ]);
         }
+        if ($user->isBlocked()) {
+            throw ValidationException::withMessages([
+                'email' => ['This account is blocked. Contact Sansom support.'],
+            ]);
+        }
 
         $token = $user->createToken('api-token')->plainTextToken;
 

@@ -16,7 +16,6 @@ class BudgetController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id'],
             'name' => ['required', 'string', 'max:100'],
             'period_type' => ['required', 'string', 'max:20'],
             'start_date' => ['required', 'date'],
@@ -39,7 +38,6 @@ class BudgetController extends Controller
     public function update(Request $request, Budget $budget): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['sometimes', 'required', 'integer', 'exists:users,id'],
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'period_type' => ['sometimes', 'required', 'string', 'max:20'],
             'start_date' => ['sometimes', 'required', 'date'],

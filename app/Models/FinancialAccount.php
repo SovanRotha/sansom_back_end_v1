@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\FinancialAccountType;
+use App\Models\Concerns\BelongsToOwner;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -10,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
+    'user_id',
     'institution_id',
     'currency_id',
     'name',
@@ -23,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class FinancialAccount extends Model
 {
+    use BelongsToOwner;
+
     protected function casts(): array
     {
         return [
@@ -52,6 +56,11 @@ class FinancialAccount extends Model
         $maturesOn = $this->maturesOn();
 
         return $maturesOn !== null && CarbonImmutable::now($timezone)->toDateString() < $maturesOn->toDateString();
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     public function institution(): BelongsTo

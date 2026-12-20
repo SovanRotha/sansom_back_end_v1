@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\FinancialInstitution;
+use App\Models\Scopes\OwnerScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -11,10 +13,15 @@ use RuntimeException;
 
 class FinancialInstitutionController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        // Admins manage this list for everyone, so they see how many accounts use each bank in total.
+        $countsEveryone = $request->user()->isAdmin();
+
         return response()->json([
-            'data' => FinancialInstitution::query()->withCount('financialAccounts')->get(),
+            'data' => FinancialInstitution::query()->withCount([
+                'financialAccounts' => fn (Builder $accounts): Builder => $accounts->when($countsEveryone, fn (Builder $all): Builder => $all->withoutGlobalScope(OwnerScope::class)),
+            ])->get(),
         ]);
     }
 
@@ -42,6 +49,7 @@ class FinancialInstitutionController extends Controller
 
     public function update(Request $request, FinancialInstitution $financialInstitution): JsonResponse
     {
+        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'code' => [
@@ -65,6 +73,7 @@ class FinancialInstitutionController extends Controller
         Request $request,
         FinancialInstitution $financialInstitution,
     ): JsonResponse {
+        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $validated = $request->validate([
             'logo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
@@ -83,8 +92,9 @@ class FinancialInstitutionController extends Controller
         ]);
     }
 
-    public function removeLogo(FinancialInstitution $financialInstitution): JsonResponse
+    public function removeLogo(Request $request, FinancialInstitution $financialInstitution): JsonResponse
     {
+        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $previousLogo = $financialInstitution->logo;
         $financialInstitution->update(['logo' => null]);
         $this->deleteStoredLogo($previousLogo);
@@ -94,8 +104,9 @@ class FinancialInstitutionController extends Controller
         ]);
     }
 
-    public function destroy(FinancialInstitution $financialInstitution): JsonResponse
+    public function destroy(Request $request, FinancialInstitution $financialInstitution): JsonResponse
     {
+        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $this->deleteStoredLogo($financialInstitution->logo);
         $financialInstitution->delete();
 

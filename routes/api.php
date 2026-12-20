@@ -1,39 +1,55 @@
 <?php
 
-use App\Http\Controllers\AttachmentController;
+use App\Http\Controllers\Admin;
 use App\Http\Controllers\AiConversationController;
 use App\Http\Controllers\AiInsightController;
+use App\Http\Controllers\AppStatusController;
+use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillReminderController;
 use App\Http\Controllers\BudgetCategoryController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CurrencyController;
-use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ExchangeRateController;
 use App\Http\Controllers\FinancialAccountController;
 use App\Http\Controllers\FinancialInstitutionController;
 use App\Http\Controllers\GoalContributionController;
 use App\Http\Controllers\GoalController;
 use App\Http\Controllers\ImportedTransactionController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RecurringTransactionController;
+use App\Http\Controllers\TelegramController;
 use App\Http\Controllers\TransactionCategoryController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TransactionImportController;
 use App\Http\Controllers\TransactionTagAssignmentController;
 use App\Http\Controllers\TransactionTagController;
-use App\Http\Controllers\TelegramController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\UserProfileController;
 use App\Http\Controllers\UserSettingController;
+use App\Http\Middleware\EnsureAppIsAvailable;
+use App\Http\Middleware\EnsureControlIsOn;
+use App\Http\Middleware\EnsureUserIsAdmin;
 use Illuminate\Support\Facades\Route;
 
-Route::post('register', [AuthController::class, 'register']);
-Route::post('login', [AuthController::class, 'login']);
+Route::get('app-status', [AppStatusController::class, 'show']);
+Route::post('register', [AuthController::class, 'register'])->middleware(EnsureControlIsOn::class.':registration_enabled');
+Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('telegram/webhook', [TelegramController::class, 'webhook']);
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserIsAdmin::class])->prefix('admin')->group(function () {
+    Route::get('overview', [Admin\OverviewController::class, 'show']);
+    Route::apiResource('users', Admin\UserController::class)->except('store');
+    Route::put('users/{user}/password', [Admin\UserController::class, 'updatePassword']);
+    Route::get('imports', [Admin\ImportController::class, 'index']);
+    Route::post('notifications', [Admin\NotificationController::class, 'store']);
+    Route::patch('controls', [Admin\ControlController::class, 'update']);
+});
+
+Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+
+Route::middleware(['auth:sanctum', EnsureAppIsAvailable::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
-    Route::post('logout', [AuthController::class, 'logout']);
     Route::post('notifications', [NotificationController::class, 'store']);
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::patch('notifications/read-all', [NotificationController::class, 'markAllRead']);
@@ -44,14 +60,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('telegram/connect', [TelegramController::class, 'connect']);
     Route::delete('telegram/connect', [TelegramController::class, 'disconnect']);
     Route::get('ai/conversations', [AiConversationController::class, 'index']);
-    Route::post('ai/chat', [AiConversationController::class, 'sendMessage'])->middleware('throttle:10,1');
+    Route::post('ai/chat', [AiConversationController::class, 'sendMessage'])->middleware([EnsureControlIsOn::class.':ai_enabled', 'throttle:10,1']);
     Route::get('ai/conversations/{conversation}', [AiConversationController::class, 'show']);
     Route::delete('ai/conversations/{conversation}', [AiConversationController::class, 'destroy']);
     Route::get('ai/insights', [AiInsightController::class, 'index']);
-    Route::post('ai/insights/generate', [AiInsightController::class, 'generate'])->middleware('throttle:3,1');
+    Route::post('ai/insights/generate', [AiInsightController::class, 'generate'])->middleware([EnsureControlIsOn::class.':ai_enabled', 'throttle:3,1']);
     Route::patch('ai/insights/{insight}/read', [AiInsightController::class, 'markRead']);
     Route::delete('ai/insights/{insight}', [AiInsightController::class, 'destroy']);
-    Route::apiResource('users', UserController::class);
+    Route::apiResource('users', UserController::class)->only(['show', 'update']);
     Route::apiResource('user-profiles', UserProfileController::class);
     Route::post('user-profiles/{userProfile}/avatar', [UserProfileController::class, 'uploadAvatar']);
     Route::delete('user-profiles/{userProfile}/avatar', [UserProfileController::class, 'removeAvatar']);
@@ -63,14 +79,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('currencies', CurrencyController::class);
     Route::post('exchange-rates/convert', [ExchangeRateController::class, 'convert']);
     Route::get('exchange-rates/usd', [ExchangeRateController::class, 'usdRates']);
-    Route::apiResource('exchange-rates', ExchangeRateController::class);
+    Route::apiResource('exchange-rates', ExchangeRateController::class)->only(['index', 'show']);
     Route::apiResource('user-settings', UserSettingController::class);
     Route::apiResource('transaction-categories', TransactionCategoryController::class);
     Route::apiResource('transaction-tags', TransactionTagController::class);
     Route::apiResource('transaction-tag-assignments', TransactionTagAssignmentController::class);
     Route::apiResource('recurring-transactions', RecurringTransactionController::class);
     Route::apiResource('transactions', TransactionController::class);
-    Route::post('transaction-imports/analyze', [TransactionImportController::class, 'analyze']);
+    Route::post('transaction-imports/analyze', [TransactionImportController::class, 'analyze'])->middleware(EnsureControlIsOn::class.':import_enabled');
     Route::post('transaction-imports/{transactionImport}/commit', [TransactionImportController::class, 'commit']);
     Route::apiResource('transaction-imports', TransactionImportController::class);
     Route::apiResource('imported-transactions', ImportedTransactionController::class);

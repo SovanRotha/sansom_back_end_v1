@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\AppControls;
 use App\Services\FinanceAiService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -15,8 +16,14 @@ class GenerateDailyAiInsights extends Command
 
     protected $description = 'Analyze each user’s finances and send their daily AI recommendations.';
 
-    public function handle(FinanceAiService $ai): int
+    public function handle(FinanceAiService $ai, AppControls $controls): int
     {
+        if (! $controls->isOn('ai_enabled')) {
+            $this->info('The AI assistant is turned off, so no insights were made.');
+
+            return self::SUCCESS;
+        }
+
         $date = now('Asia/Phnom_Penh')->toDateString();
         $processed = 0;
         $skipped = 0;
@@ -33,6 +40,7 @@ class GenerateDailyAiInsights extends Command
 
                 if ($alreadySent) {
                     $skipped++;
+
                     continue;
                 }
 

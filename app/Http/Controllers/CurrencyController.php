@@ -40,6 +40,7 @@ class CurrencyController extends Controller
 
     public function update(Request $request, Currency $currency): JsonResponse
     {
+        $this->refuseWhenOthersUseIt($request, $currency->financialAccounts());
         $this->normalizeCode($request);
         $validated = $request->validate([
             'code' => ['sometimes', 'required', 'string', 'size:3', 'alpha', 'uppercase', Rule::unique('currencies', 'code')->ignore($currency)],
@@ -54,12 +55,13 @@ class CurrencyController extends Controller
         return response()->json(['data' => $currency->refresh()]);
     }
 
-    public function destroy(Currency $currency): JsonResponse
+    public function destroy(Request $request, Currency $currency): JsonResponse
     {
+        $this->refuseWhenOthersUseIt($request, $currency->financialAccounts());
         try {
             $currency->delete();
         } catch (QueryException $exception) {
-            if ((string) $exception->getCode() !== '23000') {
+            if (! in_array((string) $exception->getCode(), ['23000', '23001', '23503'], true)) {
                 throw $exception;
             }
 

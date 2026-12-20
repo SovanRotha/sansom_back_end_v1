@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\OwnerScope;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +16,11 @@ class BudgetCategory extends Model
             'allocated_amount' => 'decimal:4',
             'spent_amount' => 'decimal:4',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new OwnerScope(parent: 'budget'));
     }
 
     public function budget(): BelongsTo

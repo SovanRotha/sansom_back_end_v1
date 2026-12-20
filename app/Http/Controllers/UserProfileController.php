@@ -21,7 +21,7 @@ class UserProfileController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'user_id' => ['required', 'integer', 'exists:users,id', 'unique:user_profiles,user_id'],
+            'user_id' => ['required', 'integer', Rule::in([$request->user()->id]), 'unique:user_profiles,user_id'],
             'phone_number' => ['nullable', 'string', 'max:30'],
             'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
             'gender' => ['nullable', 'string', 'max:30'],
@@ -48,7 +48,7 @@ class UserProfileController extends Controller
                 'sometimes',
                 'required',
                 'integer',
-                'exists:users,id',
+                Rule::in([$request->user()->id]),
                 Rule::unique('user_profiles', 'user_id')->ignore($userProfile),
             ],
             'phone_number' => ['sometimes', 'nullable', 'string', 'max:30'],

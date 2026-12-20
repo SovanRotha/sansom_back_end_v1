@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Transaction;
+use App\Models\TransactionTag;
 use App\Models\TransactionTagAssignment;
+use App\Rules\Own;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -17,8 +20,8 @@ class TransactionTagAssignmentController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'transaction_id' => ['required', 'integer', 'exists:transactions,id'],
-            'tag_id' => ['required', 'integer', 'exists:transaction_tags,id', Rule::unique('transaction_tag_assignments')->where(fn ($query) => $query->where('transaction_id', $request->integer('transaction_id')))],
+            'transaction_id' => ['required', 'integer', new Own(Transaction::class)],
+            'tag_id' => ['required', 'integer', new Own(TransactionTag::class), Rule::unique('transaction_tag_assignments')->where(fn ($query) => $query->where('transaction_id', $request->integer('transaction_id')))],
         ]);
 
         $assignment = TransactionTagAssignment::query()->create($validated);
@@ -34,8 +37,8 @@ class TransactionTagAssignmentController extends Controller
     public function update(Request $request, TransactionTagAssignment $transactionTagAssignment): JsonResponse
     {
         $validated = $request->validate([
-            'transaction_id' => ['sometimes', 'required', 'integer', 'exists:transactions,id'],
-            'tag_id' => ['sometimes', 'required', 'integer', 'exists:transaction_tags,id'],
+            'transaction_id' => ['sometimes', 'required', 'integer', new Own(Transaction::class)],
+            'tag_id' => ['sometimes', 'required', 'integer', new Own(TransactionTag::class)],
         ]);
 
         $transactionTagAssignment->update($validated);

@@ -96,12 +96,12 @@ class AccountBalanceService
 
     private function savedRate(int $baseCurrencyId, int $targetCurrencyId, CarbonImmutable $date): ?float
     {
-        $rate = (float) ExchangeRate::query()
+        $rates = ExchangeRate::query()
             ->where('base_currency_id', $baseCurrencyId)
-            ->where('target_currency_id', $targetCurrencyId)
-            ->whereDate('effective_date', '<=', $date->toDateString())
-            ->orderByDesc('effective_date')
-            ->value('rate');
+            ->where('target_currency_id', $targetCurrencyId);
+        // Rates are saved from the first day they were needed. Older dates use the first one.
+        $rate = (float) ((clone $rates)->whereDate('effective_date', '<=', $date->toDateString())->orderByDesc('effective_date')->value('rate')
+            ?? $rates->orderBy('effective_date')->value('rate'));
 
         return $rate > 0 ? $rate : null;
     }

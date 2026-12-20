@@ -9,30 +9,10 @@ use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
-    public function index(): JsonResponse
+    public function show(Request $request, User $user): JsonResponse
     {
-        return response()->json([
-            'data' => User::query()->with('profile')->get(),
-        ]);
-    }
+        abort_unless($user->is($request->user()), 404);
 
-    public function store(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
-        ]);
-
-        $user = User::query()->create($validated);
-
-        return response()->json([
-            'data' => $user->load('profile'),
-        ], 201);
-    }
-
-    public function show(User $user): JsonResponse
-    {
         return response()->json([
             'data' => $user->load('profile'),
         ]);
@@ -40,6 +20,8 @@ class UserController extends Controller
 
     public function update(Request $request, User $user): JsonResponse
     {
+        abort_unless($user->is($request->user()), 404);
+
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'email' => [
@@ -57,12 +39,5 @@ class UserController extends Controller
         return response()->json([
             'data' => $user->refresh()->load('profile'),
         ]);
-    }
-
-    public function destroy(User $user): JsonResponse
-    {
-        $user->delete();
-
-        return response()->json(status: 204);
     }
 }

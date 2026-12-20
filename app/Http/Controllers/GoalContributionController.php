@@ -6,6 +6,7 @@ use App\Models\FinancialAccount;
 use App\Models\Goal;
 use App\Models\GoalContribution;
 use App\Models\Transaction;
+use App\Rules\Own;
 use App\Services\AccountBalanceService;
 use App\Services\NotificationService;
 use Illuminate\Database\Eloquent\Collection;
@@ -28,11 +29,11 @@ class GoalContributionController extends Controller
     public function store(Request $request, NotificationService $notifications): JsonResponse
     {
         $validated = $request->validate([
-            'goal_id' => ['required', 'integer', 'exists:goals,id'],
+            'goal_id' => ['required', 'integer', new Own(Goal::class)],
             'amount' => ['required', 'numeric', 'gt:0'],
             'contribution_date' => ['required', 'date'],
             'notes' => ['nullable', 'string'],
-            'from_account_id' => ['nullable', 'integer', 'exists:financial_accounts,id'],
+            'from_account_id' => ['nullable', 'integer', new Own(FinancialAccount::class)],
         ]);
         $sourceId = $validated['from_account_id'] ?? null;
         $goal = Goal::query()->findOrFail($validated['goal_id']);
@@ -75,11 +76,11 @@ class GoalContributionController extends Controller
     public function update(Request $request, GoalContribution $goalContribution): JsonResponse
     {
         $validated = $request->validate([
-            'goal_id' => ['sometimes', 'required', 'integer', 'exists:goals,id'],
+            'goal_id' => ['sometimes', 'required', 'integer', new Own(Goal::class)],
             'amount' => ['sometimes', 'required', 'numeric', 'gt:0'],
             'contribution_date' => ['sometimes', 'required', 'date'],
             'notes' => ['sometimes', 'nullable', 'string'],
-            'from_account_id' => ['sometimes', 'nullable', 'integer', 'exists:financial_accounts,id'],
+            'from_account_id' => ['sometimes', 'nullable', 'integer', new Own(FinancialAccount::class)],
         ]);
 
         $currentSourceId = $this->sourceId($goalContribution);
