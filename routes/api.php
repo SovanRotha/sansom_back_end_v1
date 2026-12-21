@@ -37,7 +37,7 @@ Route::post('register', [AuthController::class, 'register'])->middleware(EnsureC
 Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('telegram/webhook', [TelegramController::class, 'webhook']);
 
-Route::middleware(['auth:sanctum', EnsureUserIsAdmin::class])->prefix('admin')->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserIsAdmin::class])->prefix('admin')->name('admin.')->group(function () {
     Route::get('overview', [Admin\OverviewController::class, 'show']);
     Route::apiResource('users', Admin\UserController::class)->except('store');
     Route::put('users/{user}/password', [Admin\UserController::class, 'updatePassword']);
