@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\BillReminder;
+use App\Models\Currency;
 use App\Models\FinancialAccount;
 use App\Models\TransactionCategory;
 use App\Rules\Own;
@@ -22,7 +23,7 @@ class BillReminderController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'amount' => ['nullable', 'numeric'],
-            'currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['required', 'integer', new Own(Currency::class)],
             'due_date' => ['required', 'date'],
             'frequency' => ['nullable', 'string', 'max:20'],
             'category_id' => ['nullable', 'integer', new Own(TransactionCategory::class)],
@@ -56,7 +57,7 @@ class BillReminderController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'amount' => ['sometimes', 'nullable', 'numeric'],
-            'currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['sometimes', 'required', 'integer', new Own(Currency::class)],
             'due_date' => ['sometimes', 'required', 'date'],
             'frequency' => ['sometimes', 'nullable', 'string', 'max:20'],
             'category_id' => ['sometimes', 'nullable', 'integer', new Own(TransactionCategory::class)],

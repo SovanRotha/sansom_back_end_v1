@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Currency;
 use App\Models\FinancialAccount;
 use App\Models\RecurringTransaction;
 use App\Models\TransactionCategory;
@@ -23,7 +24,7 @@ class RecurringTransactionController extends Controller
             'account_id' => ['required', 'integer', new Own(FinancialAccount::class)],
             'category_id' => ['nullable', 'integer', new Own(TransactionCategory::class)],
             'amount' => ['required', 'numeric'],
-            'currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['required', 'integer', new Own(Currency::class)],
             'type' => ['required', 'string', 'max:20'],
             'frequency' => ['required', 'string', 'max:20'],
             'interval' => ['sometimes', 'integer', 'min:1'],
@@ -60,7 +61,7 @@ class RecurringTransactionController extends Controller
             'account_id' => ['sometimes', 'required', 'integer', new Own(FinancialAccount::class)],
             'category_id' => ['sometimes', 'nullable', 'integer', new Own(TransactionCategory::class)],
             'amount' => ['sometimes', 'required', 'numeric'],
-            'currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['sometimes', 'required', 'integer', new Own(Currency::class)],
             'type' => ['sometimes', 'required', 'string', 'max:20'],
             'frequency' => ['sometimes', 'required', 'string', 'max:20'],
             'interval' => ['sometimes', 'integer', 'min:1'],

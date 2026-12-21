@@ -31,8 +31,8 @@ class AccountBalanceTest extends TestCase
         $this->travelTo('2026-12-20 05:00:00');
         $this->user = User::factory()->create();
         Sanctum::actingAs($this->user);
-        $this->usd = Currency::query()->create(['code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2]);
-        $this->khr = Currency::query()->create(['code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
+        $this->usd = Currency::query()->create(['user_id' => $this->user->id, 'code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2]);
+        $this->khr = Currency::query()->create(['user_id' => $this->user->id, 'code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
     }
 
     public function test_expenses_lower_and_income_raises_the_balance(): void
@@ -116,7 +116,7 @@ class AccountBalanceTest extends TestCase
 
         $this->transfer($from, $to, 10)->assertUnprocessable()->assertJsonValidationErrors('transfer_amount');
         $this->transfer($from, $to, 10, ['transfer_amount' => 40500])->assertCreated();
-        ExchangeRate::query()->create(['base_currency_id' => $this->usd->id, 'target_currency_id' => $this->khr->id, 'rate' => 4000, 'effective_date' => '2026-12-01']);
+        ExchangeRate::query()->create(['base_code' => 'USD', 'target_code' => 'KHR', 'rate' => 4000, 'effective_date' => '2026-12-01']);
         $this->transfer($from, $to, 10)->assertCreated();
 
         $this->assertBalance(80, $from);

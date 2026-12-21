@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Budget;
+use App\Models\Currency;
+use App\Rules\Own;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -21,7 +23,7 @@ class BudgetController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'total_amount' => ['required', 'numeric'],
-            'currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['required', 'integer', new Own(Currency::class)],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
@@ -43,7 +45,7 @@ class BudgetController extends Controller
             'start_date' => ['sometimes', 'required', 'date'],
             'end_date' => ['sometimes', 'required', 'date', 'after_or_equal:start_date'],
             'total_amount' => ['sometimes', 'required', 'numeric'],
-            'currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['sometimes', 'required', 'integer', new Own(Currency::class)],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 

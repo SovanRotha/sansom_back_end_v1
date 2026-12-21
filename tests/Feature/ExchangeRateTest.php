@@ -20,27 +20,30 @@ class ExchangeRateTest extends TestCase
 
     private Currency $khr;
 
+    private User $person;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         config(['services.fastforex.api_key' => 'test-key']);
         Http::preventStrayRequests();
-        $this->usd = Currency::query()->create(['code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2]);
-        $this->khr = Currency::query()->create(['code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
+        $this->person = User::factory()->create();
+        $this->usd = Currency::query()->create(['user_id' => $this->person->id, 'code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2]);
+        $this->khr = Currency::query()->create(['user_id' => $this->person->id, 'code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
     }
 
     public function test_the_list_gets_todays_rates_from_the_api_once(): void
     {
-        Currency::query()->create(['code' => 'EUR', 'name' => 'Euro', 'symbol' => '€', 'decimal_places' => 2]);
+        Currency::query()->create(['user_id' => $this->person->id, 'code' => 'EUR', 'name' => 'Euro', 'symbol' => '€', 'decimal_places' => 2]);
         $this->fakeRates(['KHR' => 4000, 'EUR' => 0.8, 'JPY' => 150]);
-        Sanctum::actingAs(User::factory()->create());
+        Sanctum::actingAs($this->person);
 
         $this->getJson('/api/exchange-rates')->assertOk()->assertJsonCount(3, 'data');
         $this->getJson('/api/exchange-rates')->assertOk()->assertJsonCount(3, 'data');
 
         Http::assertSentCount(1);
-        $this->assertDatabaseHas('exchange_rates', ['base_currency_id' => $this->usd->id, 'target_currency_id' => $this->khr->id, 'rate' => 4000, 'source' => 'FastForex']);
+        $this->assertDatabaseHas('exchange_rates', ['base_code' => 'USD', 'target_code' => 'KHR', 'rate' => 4000, 'source' => 'FastForex']);
         $balances = app(AccountBalanceService::class);
         $today = CarbonImmutable::today();
         $euro = Currency::query()->where('code', 'EUR')->value('id');
@@ -55,7 +58,7 @@ class ExchangeRateTest extends TestCase
         $this->rate(3900, today()->toDateString());
         $this->rate(3800, today()->subDay()->toDateString());
         $this->fakeRates(['KHR' => 4010]);
-        Sanctum::actingAs(User::factory()->create());
+        Sanctum::actingAs($this->person);
 
         $this->getJson('/api/exchange-rates/usd')->assertOk()->assertJsonPath('meta.source', 'FastForex');
 
@@ -68,7 +71,7 @@ class ExchangeRateTest extends TestCase
     {
         $this->rate(3900, today()->subDay()->toDateString());
         Http::fake(['https://api.fastforex.io/*' => Http::response([], 500)]);
-        Sanctum::actingAs(User::factory()->create());
+        Sanctum::actingAs($this->person);
 
         $this->getJson('/api/exchange-rates')->assertOk()->assertJsonCount(1, 'data');
         $this->getJson('/api/exchange-rates')->assertOk()->assertJsonCount(1, 'data');
@@ -106,6 +109,6 @@ class ExchangeRateTest extends TestCase
 
     private function rate(float $rate, string $date): ExchangeRate
     {
-        return ExchangeRate::query()->create(['base_currency_id' => $this->usd->id, 'target_currency_id' => $this->khr->id, 'rate' => $rate, 'effective_date' => $date]);
+        return ExchangeRate::query()->create(['base_code' => 'USD', 'target_code' => 'KHR', 'rate' => $rate, 'effective_date' => $date]);
     }
 }

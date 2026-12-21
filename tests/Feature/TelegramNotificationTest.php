@@ -43,7 +43,7 @@ class TelegramNotificationTest extends TestCase
             'telegram_enabled' => true,
             'telegram_chat_id' => '100',
         ]);
-        $this->currency = Currency::query()->create(['code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
+        $this->currency = Currency::query()->create(['user_id' => $this->user->id, 'code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
         $this->account = FinancialAccount::query()->create([
             'user_id' => $this->user->id,
             'currency_id' => $this->currency->id,

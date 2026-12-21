@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Currency;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class AuthController extends Controller
         ]);
 
         $user = User::query()->create($validated);
+        Currency::giveStartersTo($user);
         $token = $user->createToken('api-token')->plainTextToken;
 
         return response()->json([

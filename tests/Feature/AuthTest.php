@@ -28,6 +28,7 @@ class AuthTest extends TestCase
             ->assertJsonPath('data.user.email', 'test@example.com')
             ->assertJsonPath('data.token_type', 'Bearer')
             ->assertJsonStructure(['data' => ['user', 'token', 'token_type']]);
+        $this->assertSame(['KHR', 'USD'], Currency::query()->where('user_id', $response->json('data.user.id'))->orderBy('code')->pluck('code')->all());
 
         $this->assertDatabaseHas('personal_access_tokens', [
             'tokenable_id' => $response->json('data.user.id'),
@@ -56,6 +57,7 @@ class AuthTest extends TestCase
     {
         $user = User::factory()->create(['password' => 'password123']);
         $currency = Currency::query()->create([
+            'user_id' => $user->id,
             'code' => 'USD',
             'name' => 'US Dollar',
             'symbol' => '$',

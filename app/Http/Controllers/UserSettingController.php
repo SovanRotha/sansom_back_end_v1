@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Currency;
 use App\Models\UserSetting;
+use App\Rules\Own;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -21,7 +23,7 @@ class UserSettingController extends Controller
         $validated = $request->validate([
             'user_id' => ['required', 'integer', Rule::in([$request->user()->id]), 'unique:user_settings,user_id'],
             'language' => ['sometimes', 'string', 'max:10'],
-            'default_currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'default_currency_id' => ['required', 'integer', new Own(Currency::class)],
             'theme' => ['sometimes', 'string', 'max:20'],
             'timezone' => ['sometimes', 'string', 'max:50'],
         ]);
@@ -51,7 +53,7 @@ class UserSettingController extends Controller
                 Rule::unique('user_settings', 'user_id')->ignore($userSetting),
             ],
             'language' => ['sometimes', 'string', 'max:10'],
-            'default_currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
+            'default_currency_id' => ['sometimes', 'required', 'integer', new Own(Currency::class)],
             'theme' => ['sometimes', 'string', 'max:20'],
             'timezone' => ['sometimes', 'string', 'max:50'],
         ]);

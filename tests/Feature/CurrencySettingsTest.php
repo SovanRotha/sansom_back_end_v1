@@ -16,25 +16,27 @@ class CurrencySettingsTest extends TestCase
 
     public function test_exchange_rates_and_user_settings_relate_to_currencies(): void
     {
+        $user = User::factory()->create();
         $usd = Currency::query()->create([
+            'user_id' => $user->id,
             'code' => 'USD',
             'name' => 'US Dollar',
             'symbol' => '$',
             'decimal_places' => 2,
         ]);
         $khr = Currency::query()->create([
+            'user_id' => $user->id,
             'code' => 'KHR',
             'name' => 'Cambodian Riel',
             'symbol' => '៛',
             'decimal_places' => 0,
         ]);
         $rate = ExchangeRate::query()->create([
-            'base_currency_id' => $usd->id,
-            'target_currency_id' => $khr->id,
+            'base_code' => 'USD',
+            'target_code' => 'KHR',
             'rate' => '4100.00000000',
             'effective_date' => '2026-12-12',
         ]);
-        $user = User::factory()->create();
         $settings = UserSetting::query()->create([
             'user_id' => $user->id,
             'default_currency_id' => $usd->id,

@@ -40,7 +40,8 @@ class ExchangeRateController extends Controller
         $rates->ensureToday();
 
         return response()->json([
-            'data' => ExchangeRate::query()->with(['baseCurrency', 'targetCurrency'])->get(),
+            'data' => ExchangeRate::query()->whereHas('baseCurrency')->whereHas('targetCurrency')
+                ->with(['baseCurrency', 'targetCurrency'])->orderBy('effective_date')->get(),
         ]);
     }
 

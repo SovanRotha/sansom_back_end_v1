@@ -21,7 +21,7 @@ class CurrencyController extends Controller
     {
         $this->normalizeCode($request);
         $validated = $request->validate([
-            'code' => ['required', 'string', 'size:3', 'alpha', 'uppercase', 'unique:currencies,code'],
+            'code' => ['required', 'string', 'size:3', 'alpha', 'uppercase', Rule::unique('currencies', 'code')->where('user_id', $request->user()->id)],
             'name' => ['required', 'string', 'max:100'],
             'symbol' => ['required', 'string', 'max:10'],
             'decimal_places' => ['required', 'integer', 'min:0', 'max:255'],
@@ -40,10 +40,9 @@ class CurrencyController extends Controller
 
     public function update(Request $request, Currency $currency): JsonResponse
     {
-        $this->refuseWhenOthersUseIt($request, $currency->financialAccounts());
         $this->normalizeCode($request);
         $validated = $request->validate([
-            'code' => ['sometimes', 'required', 'string', 'size:3', 'alpha', 'uppercase', Rule::unique('currencies', 'code')->ignore($currency)],
+            'code' => ['sometimes', 'required', 'string', 'size:3', 'alpha', 'uppercase', Rule::unique('currencies', 'code')->where('user_id', $request->user()->id)->ignore($currency)],
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'symbol' => ['sometimes', 'required', 'string', 'max:10'],
             'decimal_places' => ['sometimes', 'required', 'integer', 'min:0', 'max:255'],
@@ -55,9 +54,8 @@ class CurrencyController extends Controller
         return response()->json(['data' => $currency->refresh()]);
     }
 
-    public function destroy(Request $request, Currency $currency): JsonResponse
+    public function destroy(Currency $currency): JsonResponse
     {
-        $this->refuseWhenOthersUseIt($request, $currency->financialAccounts());
         try {
             $currency->delete();
         } catch (QueryException $exception) {

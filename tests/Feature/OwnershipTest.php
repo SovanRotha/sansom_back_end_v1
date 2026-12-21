@@ -7,6 +7,7 @@ use App\Models\BillReminder;
 use App\Models\Budget;
 use App\Models\BudgetCategory;
 use App\Models\Currency;
+use App\Models\ExchangeRate;
 use App\Models\FinancialAccount;
 use App\Models\FinancialInstitution;
 use App\Models\Goal;
@@ -23,6 +24,7 @@ use App\Models\UserProfile;
 use App\Models\UserSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -35,10 +37,6 @@ class OwnershipTest extends TestCase
 
     private User $stranger;
 
-    private Currency $currency;
-
-    private FinancialInstitution $bank;
-
     /** @var array<string, int> The owner’s record behind each address. */
     private array $records;
 
@@ -48,8 +46,6 @@ class OwnershipTest extends TestCase
 
         $this->owner = User::factory()->create();
         $this->stranger = User::factory()->create();
-        $this->currency = Currency::query()->create(['code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2]);
-        $this->bank = FinancialInstitution::query()->create(['name' => 'ACLEDA', 'code' => 'ACL']);
         $this->records = $this->recordsOf($this->owner);
     }
 
@@ -76,7 +72,6 @@ class OwnershipTest extends TestCase
         }
         $this->postJson("/api/user-profiles/{$this->records['user-profiles']}/avatar")->assertNotFound();
         $this->postJson("/api/transaction-imports/{$this->records['transaction-imports']}/commit")->assertNotFound();
-        $this->getJson("/api/financial-institutions/{$this->bank->id}")->assertOk()->assertJsonCount(0, 'data.financial_accounts');
     }
 
     public function test_a_stranger_cannot_use_someone_elses_records_in_their_own(): void
@@ -98,6 +93,13 @@ class OwnershipTest extends TestCase
             ['bill-reminders', 'account_id', $account],
             ['bill-reminders', 'category_id', $category],
             ['goals', 'account_id', $account],
+            ['financial-accounts', 'institution_id', $this->records['financial-institutions']],
+            ['financial-accounts', 'currency_id', $this->records['currencies']],
+            ['recurring-transactions', 'currency_id', $this->records['currencies']],
+            ['bill-reminders', 'currency_id', $this->records['currencies']],
+            ['budgets', 'currency_id', $this->records['currencies']],
+            ['goals', 'currency_id', $this->records['currencies']],
+            ['user-settings', 'default_currency_id', $this->records['currencies']],
             ['goal-contributions', 'goal_id', $this->records['goals']],
             ['goal-contributions', 'from_account_id', $account],
             ['budget-categories', 'budget_id', $this->records['budgets']],
@@ -126,7 +128,7 @@ class OwnershipTest extends TestCase
 
         $id = $this->postJson('/api/financial-accounts', [
             'user_id' => $this->owner->id,
-            'currency_id' => $this->currency->id,
+            'currency_id' => Currency::query()->create(['user_id' => $this->stranger->id, 'code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2])->id,
             'name' => 'Cash',
             'account_type' => 'cash',
             'opening_balance' => 5,
@@ -151,21 +153,73 @@ class OwnershipTest extends TestCase
         $this->assertDatabaseHas('transaction_categories', ['id' => $category->id, 'name' => 'Bills']);
     }
 
-    public function test_a_bank_or_currency_that_others_use_can_only_be_changed_by_an_admin(): void
+    public function test_everyone_keeps_their_own_currencies_and_sees_the_rates_between_them(): void
     {
+        $riel = Currency::query()->create(['user_id' => $this->owner->id, 'code' => 'KHR', 'name' => 'Riel', 'symbol' => '៛', 'decimal_places' => 0]);
+        foreach (['KHR' => 4000, 'EUR' => 0.9] as $code => $rate) {
+            ExchangeRate::query()->create(['base_code' => 'USD', 'target_code' => $code, 'rate' => $rate, 'effective_date' => today(), 'source' => 'FastForex']);
+        }
+
         Sanctum::actingAs($this->stranger);
-        $this->patchJson("/api/financial-institutions/{$this->bank->id}", ['name' => 'Taken'])->assertForbidden();
-        $this->deleteJson("/api/financial-institutions/{$this->bank->id}")->assertForbidden();
-        $this->deleteJson("/api/financial-institutions/{$this->bank->id}/logo")->assertForbidden();
-        $this->patchJson("/api/currencies/{$this->currency->id}", ['code' => 'ABC'])->assertForbidden();
+        $dollar = $this->postJson('/api/currencies', ['code' => 'USD', 'name' => 'Dollar', 'symbol' => '$', 'decimal_places' => 2])->assertCreated()->json('data.id');
+        $euro = $this->postJson('/api/currencies', ['code' => 'EUR', 'name' => 'Euro', 'symbol' => '€', 'decimal_places' => 2])->assertCreated()->json('data.id');
+        $this->getJson('/api/currencies')->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson('/api/exchange-rates')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.base_currency_id', $dollar)
+            ->assertJsonPath('data.0.target_currency_id', $euro)
+            ->assertJsonPath('data.0.target_currency.name', 'Euro');
 
         Sanctum::actingAs($this->owner);
-        $this->patchJson("/api/financial-institutions/{$this->bank->id}", ['name' => 'ACLEDA Bank'])->assertOk();
+        $this->getJson('/api/exchange-rates')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.base_currency_id', $this->records['currencies'])
+            ->assertJsonPath('data.0.target_currency_id', $riel->id);
+    }
+
+    public function test_everyone_keeps_their_own_list_of_banks(): void
+    {
+        Sanctum::actingAs($this->stranger);
+        $this->postJson('/api/financial-institutions', ['name' => 'ACLEDA', 'code' => 'ACL'])->assertCreated();
+        $this->postJson('/api/financial-institutions', ['name' => 'ACLEDA again', 'code' => 'ACL'])->assertJsonValidationErrors('code');
+        $this->getJson('/api/financial-institutions')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.financial_accounts_count', 0);
+
+        Sanctum::actingAs($this->owner);
+        $this->getJson('/api/financial-institutions')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->records['financial-institutions'])
+            ->assertJsonPath('data.0.financial_accounts_count', 1);
 
         Sanctum::actingAs(User::factory()->admin()->create());
-        $this->getJson('/api/financial-institutions')->assertOk()->assertJsonPath('data.0.financial_accounts_count', 1);
-        $this->patchJson("/api/financial-institutions/{$this->bank->id}", ['name' => 'ACLEDA'])->assertOk();
-        $this->patchJson("/api/currencies/{$this->currency->id}", ['name' => 'Dollar'])->assertOk();
+        $this->getJson('/api/financial-institutions')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_a_shared_bank_becomes_a_private_copy_for_each_person_who_uses_it(): void
+    {
+        $migration = require database_path('migrations/2026_12_21_090000_give_banks_an_owner.php');
+        $migration->down();
+        DB::table('financial_institutions')->delete();
+        $bank = DB::table('financial_institutions')->insertGetId(['name' => 'Wing', 'code' => 'WNG', 'logo' => 'financial-institutions/wing.png', 'is_active' => true]);
+        $unused = DB::table('financial_institutions')->insertGetId(['name' => 'ABA', 'code' => 'ABA', 'is_active' => true]);
+        $mine = $this->recordsOf($this->stranger, withBank: false);
+        DB::table('financial_accounts')->whereIn('id', [$this->records['financial-accounts'], $mine['financial-accounts']])->update(['institution_id' => $bank]);
+
+        $migration->up();
+
+        $owners = fn (string $name) => DB::table('financial_institutions')->where('name', $name)->orderBy('user_id')->pluck('user_id')->all();
+        $this->assertSame([$this->owner->id, $this->stranger->id], $owners('Wing'));
+        $this->assertSame([$this->owner->id, $this->stranger->id], $owners('ABA'));
+        $this->assertDatabaseHas('financial_institutions', ['id' => $unused, 'user_id' => $this->owner->id]);
+        $this->assertDatabaseHas('financial_accounts', ['id' => $this->records['financial-accounts'], 'institution_id' => $bank]);
+        $strangersCopy = DB::table('financial_institutions')->where('name', 'Wing')->where('user_id', $this->stranger->id)->value('id');
+        $this->assertDatabaseHas('financial_accounts', ['id' => $mine['financial-accounts'], 'institution_id' => $strangersCopy]);
+        $this->assertDatabaseHas('financial_institutions', ['id' => $strangersCopy, 'logo' => 'financial-institutions/wing.png', 'code' => 'WNG']);
+
+        Storage::fake('public')->put('financial-institutions/wing.png', 'logo');
+        Sanctum::actingAs($this->stranger);
+        $this->deleteJson("/api/financial-institutions/{$strangersCopy}")->assertNoContent();
+        Storage::disk('public')->assertExists('financial-institutions/wing.png');
+        Sanctum::actingAs($this->owner);
+        $this->deleteJson("/api/financial-institutions/{$bank}/logo")->assertOk();
+        Storage::disk('public')->assertMissing('financial-institutions/wing.png');
     }
 
     public function test_an_admin_counts_everyone_but_cannot_open_their_records(): void
@@ -180,15 +234,18 @@ class OwnershipTest extends TestCase
 
         $this->deleteJson("/api/admin/users/{$this->owner->id}")->assertNoContent();
         $this->assertDatabaseMissing('financial_accounts', ['user_id' => $this->owner->id]);
+        $this->assertDatabaseMissing('currencies', ['id' => $this->records['currencies']]);
         $this->assertDatabaseCount('transactions', 0);
     }
 
     /** @return array<string, int> */
-    private function recordsOf(User $user): array
+    private function recordsOf(User $user, bool $withBank = true): array
     {
         $own = ['user_id' => $user->id];
-        $money = ['currency_id' => $this->currency->id];
-        $account = FinancialAccount::query()->create([...$own, ...$money, 'institution_id' => $this->bank->id, 'name' => 'Savings', 'account_type' => 'bank', 'opening_balance' => 7000, 'opening_balance_date' => '2026-01-01']);
+        $currency = Currency::query()->create([...$own, 'code' => 'USD', 'name' => 'US Dollar', 'symbol' => '$', 'decimal_places' => 2]);
+        $money = ['currency_id' => $currency->id];
+        $bank = $withBank ? FinancialInstitution::query()->create([...$own, 'name' => 'ACLEDA', 'code' => 'ACL']) : null;
+        $account = FinancialAccount::query()->create([...$own, ...$money, 'institution_id' => $bank?->id, 'name' => 'Savings', 'account_type' => 'bank', 'opening_balance' => 7000, 'opening_balance_date' => '2026-01-01']);
         $category = TransactionCategory::query()->create([...$own, 'name' => 'Private', 'type' => 'expense']);
         $tag = TransactionTag::query()->create([...$own, 'name' => 'Trip']);
         $rule = RecurringTransaction::query()->create([...$own, ...$money, 'account_id' => $account->id, 'amount' => 5, 'type' => 'expense', 'frequency' => 'monthly', 'start_date' => '2026-01-01', 'next_due_date' => '2026-12-31']);
@@ -198,6 +255,8 @@ class OwnershipTest extends TestCase
         $goal = Goal::query()->create([...$own, ...$money, 'name' => 'Laptop', 'target_amount' => 900, 'status' => 'active']);
 
         return [
+            'currencies' => $currency->id,
+            ...($bank ? ['financial-institutions' => $bank->id] : []),
             'financial-accounts' => $account->id,
             'transaction-categories' => $category->id,
             'transaction-tags' => $tag->id,
@@ -213,7 +272,7 @@ class OwnershipTest extends TestCase
             'attachments' => Attachment::query()->create([...$own, 'transaction_id' => $transaction->id, 'file_name' => 'a.jpg', 'file_path' => 'a.jpg', 'file_type' => 'image/jpeg', 'file_size' => 1])->id,
             'bill-reminders' => BillReminder::query()->create([...$own, ...$money, 'name' => 'Water', 'due_date' => '2026-12-31'])->id,
             'user-profiles' => UserProfile::query()->create($own)->id,
-            'user-settings' => UserSetting::query()->create([...$own, 'default_currency_id' => $this->currency->id])->id,
+            'user-settings' => UserSetting::query()->create([...$own, 'default_currency_id' => $currency->id])->id,
         ];
     }
 }

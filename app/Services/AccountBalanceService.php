@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Currency;
 use App\Models\ExchangeRate;
 use App\Models\FinancialAccount;
 use App\Models\Transaction;
@@ -85,20 +86,30 @@ class AccountBalanceService
         if ($fromCurrencyId === $toCurrencyId) {
             return 1;
         }
-        $rate = $this->savedRate($fromCurrencyId, $toCurrencyId, $date);
+        // Rates are saved by code, because everyone's own US dollar has the same rate.
+        $codes = Currency::query()->withoutGlobalScopes()->whereKey([$fromCurrencyId, $toCurrencyId])->pluck('code', 'id')
+            ->map(fn (string $code): string => Currency::normalCode($code));
+        [$from, $to] = [$codes[$fromCurrencyId] ?? null, $codes[$toCurrencyId] ?? null];
+        if ($from === null || $to === null) {
+            return null;
+        }
+        if ($from === $to) {
+            return 1;
+        }
+        $rate = $this->savedRate($from, $to, $date);
         if ($rate !== null) {
             return $rate;
         }
-        $inverseRate = $this->savedRate($toCurrencyId, $fromCurrencyId, $date);
+        $inverseRate = $this->savedRate($to, $from, $date);
 
         return $inverseRate === null ? null : 1 / $inverseRate;
     }
 
-    private function savedRate(int $baseCurrencyId, int $targetCurrencyId, CarbonImmutable $date): ?float
+    private function savedRate(string $baseCode, string $targetCode, CarbonImmutable $date): ?float
     {
         $rates = ExchangeRate::query()
-            ->where('base_currency_id', $baseCurrencyId)
-            ->where('target_currency_id', $targetCurrencyId);
+            ->where('base_code', $baseCode)
+            ->where('target_code', $targetCode);
         // Rates are saved from the first day they were needed. Older dates use the first one.
         $rate = (float) ((clone $rates)->whereDate('effective_date', '<=', $date->toDateString())->orderByDesc('effective_date')->value('rate')
             ?? $rates->orderBy('effective_date')->value('rate'));

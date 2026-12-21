@@ -67,4 +67,42 @@ class FinancialAccountTest extends TestCase
             ->assertJsonPath('data.name', 'Cash')
             ->assertJsonPath('data.currency.code', 'KHR');
     }
+
+    public function test_a_new_bank_and_currency_can_be_added_while_adding_an_account(): void
+    {
+        Sanctum::actingAs($user = User::factory()->create());
+        $account = ['name' => 'Travel', 'account_type' => 'bank', 'opening_balance_date' => '2026-12-12'];
+
+        $this->postJson('/api/financial-accounts', [...$account, 'institution_id' => 'new', 'institution_name' => ' Wing Bank ', 'currency_code' => 'eur'])
+            ->assertCreated()
+            ->assertJsonPath('data.institution.name', 'Wing Bank')
+            ->assertJsonPath('data.currency.name', 'Euro')
+            ->assertJsonPath('data.currency.symbol', '€')
+            ->assertJsonPath('data.currency_code', 'EUR');
+        $this->assertDatabaseHas('financial_institutions', ['name' => 'Wing Bank', 'user_id' => $user->id]);
+        $this->assertDatabaseHas('currencies', ['code' => 'EUR', 'user_id' => $user->id]);
+
+        // The same bank and currency again are reused, not added twice.
+        $second = $this->postJson('/api/financial-accounts', [...$account, 'institution_id' => 'new', 'institution_name' => 'wing bank', 'currency_code' => 'EUR'])
+            ->assertCreated();
+        $this->assertDatabaseCount('financial_institutions', 1);
+        $this->assertDatabaseCount('currencies', 1);
+
+        $this->patchJson("/api/financial-accounts/{$second->json('data.id')}", ['currency_code' => 'KHR'])
+            ->assertOk()->assertJsonPath('data.currency.name', 'Cambodian Riel')->assertJsonPath('data.currency.decimal_places', 0);
+        $this->patchJson("/api/financial-accounts/{$second->json('data.id')}", ['currency_code' => 'THB'])
+            ->assertOk()->assertJsonPath('data.currency.name', 'Thai Baht')->assertJsonPath('data.currency.symbol', '฿');
+    }
+
+    public function test_a_new_bank_needs_a_name_and_a_currency_must_be_real(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->postJson('/api/financial-accounts', ['name' => 'Cash', 'account_type' => 'cash', 'opening_balance_date' => '2026-12-12', 'institution_id' => 'new', 'currency_code' => 'KHM'])
+            ->assertJsonValidationErrors(['institution_name', 'currency_code']);
+        $this->postJson('/api/financial-accounts', ['name' => 'Cash', 'account_type' => 'cash', 'opening_balance_date' => '2026-12-12'])
+            ->assertJsonValidationErrors(['currency_id']);
+        $this->assertDatabaseCount('financial_institutions', 0);
+        $this->assertDatabaseCount('currencies', 0);
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Currency;
 use App\Models\FinancialAccount;
 use App\Models\Goal;
 use App\Rules\Own;
@@ -21,7 +22,7 @@ class GoalController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'target_amount' => ['required', 'numeric'],
-            'currency_id' => ['required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['required', 'integer', new Own(Currency::class)],
             'current_amount' => ['sometimes', 'numeric'],
             'target_date' => ['nullable', 'date'],
             'status' => ['required', 'string', 'max:20'],
@@ -46,7 +47,7 @@ class GoalController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'target_amount' => ['sometimes', 'required', 'numeric'],
-            'currency_id' => ['sometimes', 'required', 'integer', 'exists:currencies,id'],
+            'currency_id' => ['sometimes', 'required', 'integer', new Own(Currency::class)],
             'current_amount' => ['sometimes', 'numeric'],
             'target_date' => ['sometimes', 'nullable', 'date'],
             'status' => ['sometimes', 'required', 'string', 'max:20'],

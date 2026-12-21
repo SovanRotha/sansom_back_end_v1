@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Currency;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -105,8 +106,11 @@ class UserController extends Controller
         }
 
         $avatar = $user->profile?->avatar;
+        // Their records use these currencies, so the currencies go after the records.
+        $currencies = Currency::query()->where('user_id', $user->id)->pluck('id');
         $user->tokens()->delete();
         $user->delete();
+        Currency::query()->whereKey($currencies)->delete();
         if ($avatar && str_starts_with($avatar, 'user-avatars/')) {
             Storage::disk('public')->delete($avatar);
         }

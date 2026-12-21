@@ -3,8 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\FinancialInstitution;
-use App\Models\Scopes\OwnerScope;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -13,15 +11,10 @@ use RuntimeException;
 
 class FinancialInstitutionController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(): JsonResponse
     {
-        // Admins manage this list for everyone, so they see how many accounts use each bank in total.
-        $countsEveryone = $request->user()->isAdmin();
-
         return response()->json([
-            'data' => FinancialInstitution::query()->withCount([
-                'financialAccounts' => fn (Builder $accounts): Builder => $accounts->when($countsEveryone, fn (Builder $all): Builder => $all->withoutGlobalScope(OwnerScope::class)),
-            ])->get(),
+            'data' => FinancialInstitution::query()->withCount('financialAccounts')->get(),
         ]);
     }
 
@@ -29,7 +22,7 @@ class FinancialInstitutionController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'code' => ['nullable', 'string', 'max:50', 'unique:financial_institutions,code'],
+            'code' => ['nullable', 'string', 'max:50', Rule::unique('financial_institutions', 'code')->where('user_id', $request->user()->id)],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
@@ -49,7 +42,6 @@ class FinancialInstitutionController extends Controller
 
     public function update(Request $request, FinancialInstitution $financialInstitution): JsonResponse
     {
-        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'code' => [
@@ -57,7 +49,7 @@ class FinancialInstitutionController extends Controller
                 'nullable',
                 'string',
                 'max:50',
-                Rule::unique('financial_institutions', 'code')->ignore($financialInstitution),
+                Rule::unique('financial_institutions', 'code')->where('user_id', $request->user()->id)->ignore($financialInstitution),
             ],
             'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -73,7 +65,6 @@ class FinancialInstitutionController extends Controller
         Request $request,
         FinancialInstitution $financialInstitution,
     ): JsonResponse {
-        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $validated = $request->validate([
             'logo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
@@ -92,9 +83,8 @@ class FinancialInstitutionController extends Controller
         ]);
     }
 
-    public function removeLogo(Request $request, FinancialInstitution $financialInstitution): JsonResponse
+    public function removeLogo(FinancialInstitution $financialInstitution): JsonResponse
     {
-        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
         $previousLogo = $financialInstitution->logo;
         $financialInstitution->update(['logo' => null]);
         $this->deleteStoredLogo($previousLogo);
@@ -104,18 +94,19 @@ class FinancialInstitutionController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, FinancialInstitution $financialInstitution): JsonResponse
+    public function destroy(FinancialInstitution $financialInstitution): JsonResponse
     {
-        $this->refuseWhenOthersUseIt($request, $financialInstitution->financialAccounts());
-        $this->deleteStoredLogo($financialInstitution->logo);
         $financialInstitution->delete();
+        $this->deleteStoredLogo($financialInstitution->logo);
 
         return response()->json(status: 204);
     }
 
     private function deleteStoredLogo(?string $path): void
     {
-        if ($path && str_starts_with($path, 'financial-institutions/')) {
+        // Banks copied for each person when they stopped being shared can still use the same picture.
+        if ($path && str_starts_with($path, 'financial-institutions/')
+            && ! FinancialInstitution::query()->withoutGlobalScopes()->where('logo', $path)->exists()) {
             Storage::disk('public')->delete($path);
         }
     }
