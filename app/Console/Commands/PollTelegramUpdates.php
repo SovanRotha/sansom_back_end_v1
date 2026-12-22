@@ -41,7 +41,7 @@ class PollTelegramUpdates extends Command
                     'allowed_updates' => json_encode(['message']),
                 ], fn ($value) => $value !== null));
                 if (! $response->successful() || ! $response->json('ok')) {
-                    $this->error('Telegram polling failed. Check the bot token and make sure no webhook is active.');
+                    $this->error('Telegram polling failed. Check the bot token. If the live server uses this bot, its webhook blocks polling: use a separate bot locally rather than --delete-webhook, which stops the live server from linking accounts.');
 
                     return self::FAILURE;
                 }

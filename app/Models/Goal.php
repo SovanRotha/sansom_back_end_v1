@@ -15,7 +15,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'currency_id',
     'current_amount',
     'target_date',
+    'plan_frequency',
     'status',
+    'reminder_mode',
     'description',
     'icon',
     'color',
@@ -24,6 +26,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Goal extends Model
 {
     use BelongsToOwner;
+
+    /** @var array<string, mixed> */
+    protected $attributes = ['reminder_mode' => 'milestones'];
 
     protected function casts(): array
     {
@@ -53,5 +58,11 @@ class Goal extends Model
     public function contributions(): HasMany
     {
         return $this->hasMany(GoalContribution::class);
+    }
+
+    /** The saving plan, in the order the steps are due. */
+    public function planSteps(): HasMany
+    {
+        return $this->hasMany(GoalPlanStep::class)->orderBy('due_date')->orderBy('id');
     }
 }

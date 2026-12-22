@@ -34,6 +34,7 @@ class TelegramNotificationFormatter
             'budget_alert' => $this->formatBudget($notification),
             'monthly_summary' => $this->formatMonthlySummary($notification),
             'ai_recommendation' => $this->formatRecommendation($notification),
+            'record_change' => $this->formatRecordChange($notification),
             default => null,
         };
 
@@ -164,7 +165,28 @@ class TelegramNotificationFormatter
             '🎯' => $goal->name,
             '💰' => $this->money($saved, $goal->currency).' of '.$this->money($goal->target_amount, $goal->currency),
             '📅' => $goal->target_date ? 'Target '.$goal->target_date->format('j M Y') : null,
+            '💡' => is_string($notification->data['tip'] ?? null) ? $notification->data['tip'] : null,
         ], $this->progressBar($saved, (float) $goal->target_amount));
+    }
+
+    /** A record that was added, changed or removed, with what it holds. */
+    private function formatRecordChange(Notification $notification): string
+    {
+        $data = $notification->data ?? [];
+        $icon = match ($data['action'] ?? null) {
+            'added' => '🆕',
+            'removed' => '🗑',
+            default => '✏️',
+        };
+        $text = fn (string $key): ?string => is_string($data[$key] ?? null) ? $data[$key] : null;
+
+        return $this->card($icon, $notification->title, [
+            '📝' => $text('name'),
+            '💰' => $text('amount'),
+            '📅' => $text('date'),
+            '🪜' => $text('steps'),
+            '🔄' => $text('changes'),
+        ]);
     }
 
     private function formatRecurring(Notification $notification): ?string

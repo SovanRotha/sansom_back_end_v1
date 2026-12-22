@@ -79,6 +79,7 @@ class NotificationController extends Controller
             'budget_alerts' => ['sometimes', 'boolean'],
             'savings_reminders' => ['sometimes', 'boolean'],
             'monthly_summary' => ['sometimes', 'boolean'],
+            'activity_alerts' => ['sometimes', 'boolean'],
         ]);
         $preferences = NotificationPreference::query()->firstOrCreate(['user_id' => $request->user()->id]);
         $preferences->update($validated);

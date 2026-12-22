@@ -6,8 +6,11 @@ use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('exchange-rates:update')->dailyAt('00:10');
 Schedule::command('notifications:generate')->dailyAt('08:00');
+// From 8:00 every hour until 20:00: whoever already has today's analysis is skipped, so it
+// still comes once a day, and a person the AI could not answer for is tried again.
 Schedule::command('ai:insights:daily')
-    ->dailyAt('08:00')
+    ->hourly()
+    ->between('8:00', '20:00')
     ->timezone('Asia/Phnom_Penh')
     ->withoutOverlapping();
 

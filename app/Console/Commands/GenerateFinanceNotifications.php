@@ -6,9 +6,11 @@ use App\Models\BillReminder;
 use App\Models\BudgetCategory;
 use App\Models\Goal;
 use App\Models\RecurringTransaction;
-use App\Models\User;
 use App\Models\Transaction;
+use App\Models\User;
+use App\Services\GoalReminders;
 use App\Services\NotificationService;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 
@@ -18,7 +20,7 @@ class GenerateFinanceNotifications extends Command
 
     protected $description = 'Create due-date reminders for bills, savings goals, recurring transactions, and budgets.';
 
-    public function handle(NotificationService $notifications): int
+    public function handle(NotificationService $notifications, GoalReminders $reminders): int
     {
         $today = Carbon::today();
 
@@ -39,36 +41,8 @@ class GenerateFinanceNotifications extends Command
                 );
             });
 
-        Goal::query()->where('status', 'active')
-            ->whereNotNull('target_date')
-            ->whereDate('target_date', '<=', $today->copy()->addDays(7))
-            ->each(function (Goal $goal) use ($notifications, $today): void {
-                $dueDate = Carbon::parse($goal->target_date);
-                $days = $today->diffInDays($dueDate, false);
-                $notifications->send(
-                    (int) $goal->user_id,
-                    'savings_reminder',
-                    $days < 0 ? 'Savings goal date passed' : 'Savings goal coming up',
-                    'Your goal “'.$goal->name.'” has a target date '.($days < 0 ? abs($days).' day(s) ago.' : ($days == 0 ? 'today.' : 'in '.$days.' day(s).')),
-                    ['goal_id' => $goal->id, 'target_date' => $dueDate->toDateString()],
-                    'savings_reminders',
-                    'goal:'.$goal->id.':'.$dueDate->toDateString(),
-                );
-            });
-
-        Goal::query()->where('status', 'active')
-            ->whereDoesntHave('contributions', fn ($query) => $query->whereDate('contribution_date', $today))
-            ->each(function (Goal $goal) use ($notifications, $today): void {
-                $notifications->send(
-                    (int) $goal->user_id,
-                    'savings_reminder',
-                    'Daily savings reminder',
-                    'You have not added money to “'.$goal->name.'” today. Add a contribution to keep your savings plan moving.',
-                    ['goal_id' => $goal->id, 'reminder_date' => $today->toDateString()],
-                    'savings_reminders',
-                    'goal:'.$goal->id.':daily:'.$today->toDateString(),
-                );
-            });
+        Goal::query()->with(['currency', 'user.settings'])->where('status', 'active')
+            ->each(fn (Goal $goal) => $reminders->remind($goal, CarbonImmutable::parse(CarbonImmutable::now($goal->user->timezone())->toDateString())));
 
         RecurringTransaction::query()->where('is_active', true)
             ->whereDate('next_due_date', '<=', $today->copy()->addDays(1))

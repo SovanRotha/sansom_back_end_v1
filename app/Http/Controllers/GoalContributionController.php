@@ -5,10 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\FinancialAccount;
 use App\Models\Goal;
 use App\Models\GoalContribution;
+use App\Models\GoalPlanStep;
 use App\Models\Transaction;
 use App\Rules\Own;
 use App\Services\AccountBalanceService;
-use App\Services\NotificationService;
+use App\Services\GoalReminders;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +27,7 @@ class GoalContributionController extends Controller
         ]);
     }
 
-    public function store(Request $request, NotificationService $notifications): JsonResponse
+    public function store(Request $request, GoalReminders $reminders): JsonResponse
     {
         $validated = $request->validate([
             'goal_id' => ['required', 'integer', new Own(Goal::class)],
@@ -34,36 +35,28 @@ class GoalContributionController extends Controller
             'contribution_date' => ['required', 'date'],
             'notes' => ['nullable', 'string'],
             'from_account_id' => ['nullable', 'integer', new Own(FinancialAccount::class)],
+            'plan_step_id' => ['nullable', 'integer'],
         ]);
         $sourceId = $validated['from_account_id'] ?? null;
         $goal = Goal::query()->findOrFail($validated['goal_id']);
+        $step = $this->planStep($goal, $validated['plan_step_id'] ?? null);
+        $savedBefore = (float) $goal->current_amount;
+        unset($validated['plan_step_id']);
 
         $contribution = $this->balances->guard(
             [$goal->account_id, $sourceId],
             $request->user(),
-            function (Collection $accounts) use ($validated, $goal, $sourceId): GoalContribution {
+            function (Collection $accounts) use ($validated, $goal, $sourceId, $step): GoalContribution {
                 $contribution = GoalContribution::query()->create($validated);
                 $this->moveMoney($contribution, $goal, $goal->account_id, $sourceId, $accounts);
                 $goal->increment('current_amount', $validated['amount']);
+                $step?->update(['goal_contribution_id' => $contribution->id]);
 
                 return $contribution;
             },
         );
 
-        $goal->refresh();
-        $total = (float) $goal->current_amount;
-        $reached = $total >= (float) $goal->target_amount;
-        $notifications->send(
-            (int) $request->user()->id,
-            'savings_goal',
-            $reached ? 'Savings goal reached' : 'Savings goal updated',
-            $reached
-                ? 'Congratulations! You reached your “'.$goal->name.'” savings goal.'
-                : 'A contribution was added to “'.$goal->name.'”. You have saved '.$total.' of '.$goal->target_amount.'.',
-            ['goal_id' => $goal->id, 'contribution_id' => $contribution->id, 'saved_amount' => $total],
-            $reached ? null : 'savings_reminders',
-            $reached ? 'goal:'.$goal->id.':reached' : 'goal-contribution:'.$contribution->id,
-        );
+        $reminders->afterSaving($goal->refresh(), $savedBefore);
 
         return response()->json(['data' => $this->withSource($contribution->refresh())], 201);
     }
@@ -73,7 +66,7 @@ class GoalContributionController extends Controller
         return response()->json(['data' => $this->withSource($goalContribution)]);
     }
 
-    public function update(Request $request, GoalContribution $goalContribution): JsonResponse
+    public function update(Request $request, GoalContribution $goalContribution, GoalReminders $reminders): JsonResponse
     {
         $validated = $request->validate([
             'goal_id' => ['sometimes', 'required', 'integer', new Own(Goal::class)],
@@ -90,12 +83,17 @@ class GoalContributionController extends Controller
         $goalContribution->fill($validated);
         $goal = Goal::query()->findOrFail($goalContribution->goal_id);
         $movesMoney = $goalContribution->isDirty(['goal_id', 'amount', 'contribution_date']) || (int) $sourceId !== (int) $currentSourceId;
+        $savedBefore = (float) $goal->current_amount - ($goal->is($oldGoal) ? (float) $oldAmount : 0);
         $keptIn = $goal->is($oldGoal) ? $this->destinationId($goalContribution) ?? $goal->account_id : $goal->account_id;
 
         $this->balances->guard(
             [$goalContribution->transaction?->account_id, $goalContribution->transaction?->transfer_account_id, $keptIn, $sourceId],
             $request->user(),
             function (Collection $accounts) use ($goalContribution, $movesMoney, $oldGoal, $oldAmount, $goal, $keptIn, $sourceId): void {
+                if ($goalContribution->isDirty('goal_id')) {
+                    // A step of the old goal's plan is no longer saved by this contribution.
+                    GoalPlanStep::query()->where('goal_contribution_id', $goalContribution->id)->update(['goal_contribution_id' => null]);
+                }
                 $goalContribution->save();
                 if ($movesMoney) {
                     $oldGoal->decrement('current_amount', $oldAmount);
@@ -104,6 +102,10 @@ class GoalContributionController extends Controller
                 }
             },
         );
+
+        if ($movesMoney) {
+            $reminders->afterSaving($goal->refresh(), $savedBefore);
+        }
 
         return response()->json(['data' => $this->withSource($goalContribution->refresh())]);
     }
@@ -167,6 +169,22 @@ class GoalContributionController extends Controller
         } else {
             $contribution->transaction->update($values);
         }
+    }
+
+    /** The open step of the goal's saving plan that this contribution saves, if it names one. */
+    private function planStep(Goal $goal, ?int $stepId): ?GoalPlanStep
+    {
+        if ($stepId === null) {
+            return null;
+        }
+        $step = $goal->planSteps()->whereKey($stepId)->first();
+        if ($step === null || $step->goal_contribution_id !== null) {
+            throw ValidationException::withMessages([
+                'plan_step_id' => [$step === null ? 'This step is not part of the goal’s plan.' : 'This step is already saved.'],
+            ]);
+        }
+
+        return $step;
     }
 
     private function sourceId(GoalContribution $contribution): ?int

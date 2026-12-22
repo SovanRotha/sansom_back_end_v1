@@ -10,6 +10,18 @@ if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
     php artisan migrate --force --isolated
 fi
 
+# Telegram sends "/start" messages, which link accounts, to the webhook. Register it on every
+# start so it always points at this server. TELEGRAM_WEBHOOK_URL overrides the address; Railway
+# gives the public domain itself. A local `php artisan telegram:poll --delete-webhook` removes
+# it again, so use a separate bot for local work.
+if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_WEBHOOK_SECRET:-}" ]; then
+    webhook="${TELEGRAM_WEBHOOK_URL:-}"
+    if [ -z "$webhook" ] && [ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ]; then
+        webhook="https://${RAILWAY_PUBLIC_DOMAIN}/api/telegram/webhook"
+    fi
+    php artisan telegram:set-webhook $webhook || echo "Telegram webhook was not registered; Telegram linking will not work."
+fi
+
 # Daily exchange rates and notifications.
 php artisan schedule:work &
 

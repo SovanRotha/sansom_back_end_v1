@@ -15,6 +15,7 @@ use App\Http\Controllers\FinancialAccountController;
 use App\Http\Controllers\FinancialInstitutionController;
 use App\Http\Controllers\GoalContributionController;
 use App\Http\Controllers\GoalController;
+use App\Http\Controllers\GoalPlanController;
 use App\Http\Controllers\ImportedTransactionController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RecurringTransactionController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\UserSettingController;
 use App\Http\Middleware\EnsureAppIsAvailable;
 use App\Http\Middleware\EnsureControlIsOn;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\NotifyRecordChanges;
 use Illuminate\Support\Facades\Route;
 
 Route::get('app-status', [AppStatusController::class, 'show']);
@@ -48,7 +50,7 @@ Route::middleware(['auth:sanctum', EnsureUserIsAdmin::class])->prefix('admin')->
 
 Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
-Route::middleware(['auth:sanctum', EnsureAppIsAvailable::class])->group(function () {
+Route::middleware(['auth:sanctum', EnsureAppIsAvailable::class, NotifyRecordChanges::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
     Route::post('notifications', [NotificationController::class, 'store']);
     Route::get('notifications', [NotificationController::class, 'index']);
@@ -94,6 +96,9 @@ Route::middleware(['auth:sanctum', EnsureAppIsAvailable::class])->group(function
     Route::apiResource('budget-categories', BudgetCategoryController::class);
     Route::apiResource('goals', GoalController::class);
     Route::apiResource('goal-contributions', GoalContributionController::class);
+    Route::get('goals/{goal}/plan', [GoalPlanController::class, 'show'])->name('goals.plan.show');
+    Route::post('goals/{goal}/plan', [GoalPlanController::class, 'store'])->name('goals.plan.store');
+    Route::delete('goals/{goal}/plan', [GoalPlanController::class, 'destroy'])->name('goals.plan.destroy');
     Route::apiResource('attachments', AttachmentController::class);
     Route::apiResource('bill-reminders', BillReminderController::class);
 });
