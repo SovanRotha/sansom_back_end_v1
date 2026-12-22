@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Currency;
 use App\Models\User;
+use App\Services\ActivityLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -122,7 +123,7 @@ class UserController extends Controller
     private function query(): Builder
     {
         return User::query()
-            ->with(['profile', 'notificationPreference'])
+            ->with(['profile', 'notificationPreference', 'latestSignIn'])
             ->withCount(self::COUNTS)
             ->withMax('tokens', 'last_used_at');
     }
@@ -145,6 +146,12 @@ class UserController extends Controller
             'created_at' => $user->created_at,
             'last_active_at' => $user->tokens_max_last_used_at ? Carbon::parse($user->tokens_max_last_used_at)->toJSON() : null,
             'telegram_connected' => filled($user->notificationPreference?->telegram_chat_id),
+            'last_sign_in' => $user->latestSignIn === null ? null : [
+                'at' => $user->latestSignIn->created_at,
+                'ip_address' => $user->latestSignIn->ip_address,
+                'device_type' => $user->latestSignIn->device_type,
+                'device' => app(ActivityLogger::class)->deviceText($user->latestSignIn),
+            ],
             'counts' => [
                 'transactions' => $user->transactions_count,
                 'budgets' => $user->budgets_count,

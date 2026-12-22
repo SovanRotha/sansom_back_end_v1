@@ -31,26 +31,28 @@ use App\Http\Controllers\UserSettingController;
 use App\Http\Middleware\EnsureAppIsAvailable;
 use App\Http\Middleware\EnsureControlIsOn;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\LogActivity;
 use App\Http\Middleware\NotifyRecordChanges;
 use Illuminate\Support\Facades\Route;
 
 Route::get('app-status', [AppStatusController::class, 'show']);
 Route::post('register', [AuthController::class, 'register'])->middleware(EnsureControlIsOn::class.':registration_enabled');
-Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('telegram/webhook', [TelegramController::class, 'webhook']);
 
-Route::middleware(['auth:sanctum', EnsureUserIsAdmin::class])->prefix('admin')->name('admin.')->group(function () {
+Route::middleware(['auth:sanctum', LogActivity::class, EnsureUserIsAdmin::class])->prefix('admin')->name('admin.')->group(function () {
     Route::get('overview', [Admin\OverviewController::class, 'show']);
     Route::apiResource('users', Admin\UserController::class)->except('store');
     Route::put('users/{user}/password', [Admin\UserController::class, 'updatePassword']);
     Route::get('imports', [Admin\ImportController::class, 'index']);
+    Route::get('activity', [Admin\ActivityController::class, 'index']);
     Route::post('notifications', [Admin\NotificationController::class, 'store']);
     Route::patch('controls', [Admin\ControlController::class, 'update']);
 });
 
 Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
 
-Route::middleware(['auth:sanctum', EnsureAppIsAvailable::class, NotifyRecordChanges::class])->group(function () {
+Route::middleware(['auth:sanctum', LogActivity::class, EnsureAppIsAvailable::class, NotifyRecordChanges::class])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
     Route::post('notifications', [NotificationController::class, 'store']);
     Route::get('notifications', [NotificationController::class, 'index']);

@@ -118,4 +118,10 @@ class User extends Authenticatable
     {
         return $this->hasMany(BillReminder::class);
     }
+
+    /** The most recent successful sign-in in the security log. */
+    public function latestSignIn(): HasOne
+    {
+        return $this->hasOne(ActivityLog::class)->ofMany(['id' => 'max'], fn ($query) => $query->where('action', 'login'));
+    }
 }

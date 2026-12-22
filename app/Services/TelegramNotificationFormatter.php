@@ -260,6 +260,7 @@ class TelegramNotificationFormatter
         $type = strtolower($notification->type);
         $icon = match (true) {
             $type === 'announcement' => '📢',
+            $type === 'security' => '🔐',
             str_contains(strtolower($notification->title), 'failed') => '❌',
             str_contains($type, 'bill'), str_contains($type, 'payment') => '🧾',
             str_contains($type, 'budget') => '📊',

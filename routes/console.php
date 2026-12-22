@@ -1,11 +1,14 @@
 <?php
 
+use App\Models\ActivityLog;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('exchange-rates:update')->dailyAt('00:10');
 Schedule::command('notifications:generate')->dailyAt('08:00');
+// Old security log entries; see ActivityLog::KEEP_DAYS.
+Schedule::command('model:prune', ['--model' => [ActivityLog::class]])->dailyAt('02:30');
 // From 8:00 every hour until 20:00: whoever already has today's analysis is skipped, so it
 // still comes once a day, and a person the AI could not answer for is tried again.
 Schedule::command('ai:insights:daily')
