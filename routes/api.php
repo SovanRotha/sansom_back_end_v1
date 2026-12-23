@@ -11,6 +11,7 @@ use App\Http\Controllers\BudgetCategoryController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\ExchangeRateController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\FinancialAccountController;
 use App\Http\Controllers\FinancialInstitutionController;
 use App\Http\Controllers\GoalContributionController;
@@ -46,6 +47,8 @@ Route::middleware(['auth:sanctum', LogActivity::class, EnsureUserIsAdmin::class]
     Route::put('users/{user}/password', [Admin\UserController::class, 'updatePassword']);
     Route::get('imports', [Admin\ImportController::class, 'index']);
     Route::get('activity', [Admin\ActivityController::class, 'index']);
+    Route::get('feedback', [Admin\FeedbackController::class, 'index'])->name('feedback.index');
+    Route::patch('feedback/{feedback}', [Admin\FeedbackController::class, 'update'])->name('feedback.update');
     Route::post('notifications', [Admin\NotificationController::class, 'store']);
     Route::patch('controls', [Admin\ControlController::class, 'update']);
 });
@@ -103,4 +106,6 @@ Route::middleware(['auth:sanctum', LogActivity::class, EnsureAppIsAvailable::cla
     Route::delete('goals/{goal}/plan', [GoalPlanController::class, 'destroy'])->name('goals.plan.destroy');
     Route::apiResource('attachments', AttachmentController::class);
     Route::apiResource('bill-reminders', BillReminderController::class);
+    Route::get('feedback', [FeedbackController::class, 'index'])->name('feedback.index');
+    Route::post('feedback', [FeedbackController::class, 'store'])->name('feedback.store')->middleware('throttle:5,1');
 });

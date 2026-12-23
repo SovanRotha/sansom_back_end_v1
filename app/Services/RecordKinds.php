@@ -27,5 +27,6 @@ class RecordKinds
         'user-profiles' => 'Profile',
         'user-settings' => 'Setting',
         'users' => 'Person',
+        'feedback' => 'Feedback message',
     ];
 }
