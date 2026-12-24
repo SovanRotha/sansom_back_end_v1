@@ -12,6 +12,7 @@ use App\Services\AccountBalanceService;
 use App\Services\NotificationService;
 use App\Services\OpenRouterClient;
 use App\Services\OpenRouterException;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -48,7 +49,10 @@ class TransactionImportController extends Controller
         $isImage = in_array($extension, ['png', 'jpg', 'jpeg', 'webp'], true);
         try {
             $entries = $isImage
-                ? $this->readReceipt($file, $request->string('receipt_text')->trim()->toString(), $account, $openRouter)
+                ? array_map(
+                    $this->correctReceiptYear(...),
+                    $this->readReceipt($file, $request->string('receipt_text')->trim()->toString(), $account, $openRouter),
+                )
                 : $this->analyzeStatementEntries(
                     $this->parseCsv($file->getRealPath(), $this->currencyCode($account)),
                     $openRouter,
@@ -374,6 +378,44 @@ class TransactionImportController extends Controller
             ['type' => 'image_url', 'image_url' => ['url' => 'data:'.$file->getMimeType().';base64,'.$image]],
             $openRouter,
         );
+    }
+
+    /**
+     * A receipt is photographed soon after the payment, so a date in the future
+     * or more than a year ago means its year was misread: in Khmer, ១ and ៦ look
+     * alike. The day, month and time are kept with the latest year that is not
+     * in the future, and a note asks the person to check the date.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array<string, mixed>
+     */
+    private function correctReceiptYear(array $entry): array
+    {
+        $date = $entry['transaction_date'] ?? null;
+        if (! is_string($date) || preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $date, $parts) !== 1) {
+            return $entry;
+        }
+
+        [$year, $month, $day] = [(int) $parts[1], (int) $parts[2], (int) $parts[3]];
+        // Tomorrow, so a receipt from a time zone ahead of the server still counts as today.
+        $latest = CarbonImmutable::tomorrow();
+        $read = CarbonImmutable::create($year, $month, $day);
+        if ($read <= $latest && $read >= $latest->subYear()) {
+            return $entry;
+        }
+
+        $likelyYear = $latest->year;
+        if (! checkdate($month, $day, $likelyYear) || CarbonImmutable::create($likelyYear, $month, $day) > $latest) {
+            $likelyYear--;
+        }
+        if (! checkdate($month, $day, $likelyYear)) {
+            return $entry;
+        }
+
+        $entry['transaction_date'] = $likelyYear.substr($date, 4);
+        $entry['ai_note'] = trim("The receipt's year was read as {$year}, so {$likelyYear} was used. Please check the date. ".($entry['ai_note'] ?? ''));
+
+        return $entry;
     }
 
     /**

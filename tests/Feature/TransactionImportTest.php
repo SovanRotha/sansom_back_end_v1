@@ -6,6 +6,7 @@ use App\Models\Currency;
 use App\Models\FinancialAccount;
 use App\Models\TransactionCategory;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -118,6 +119,33 @@ class TransactionImportTest extends TestCase
         $this->postJson('/api/transaction-imports/'.$response->json('data.import.id').'/commit', [
             'transactions' => [['id' => $row['id'], ...$row['transaction']]],
         ])->assertOk()->assertJsonPath('data.imported_count', 1);
+    }
+
+    #[DataProvider('misreadReceiptYears')]
+    public function test_a_receipt_year_that_cannot_be_right_is_corrected_and_flagged(string $text, string $date, bool $flagged): void
+    {
+        Http::preventStrayRequests();
+        $this->travelTo(CarbonImmutable::parse('2026-12-24 12:00'));
+
+        $row = $this->analyzeReceipt($text)->assertCreated()->json('data.transactions.0.transaction');
+
+        $this->assertSame($date, $row['transaction_date']);
+        $this->assertSame($flagged, str_contains($row['ai_note'], 'Please check the date'));
+    }
+
+    /** @return array<string, array{string, string, bool}> */
+    public static function misreadReceiptYears(): array
+    {
+        $receipt = fn (string $date): string => "ទៅគណនី : Sok Dara\n10,000 រៀល\nកាលបរិច្ឆេទ : {$date} | ១១:១៨ ព្រឹក\nទឹកប្រាក់កាត់ចេញ : -10,000 រៀល\nលេខយោង : 10000000001";
+
+        return [
+            'a six read as a one' => [$receipt('២៤ ធ្នូ ២០២១'), '2026-12-24T11:18', true],
+            'a year in the future' => [$receipt('២០ ធ្នូ ២០២៩'), '2026-12-20T11:18', true],
+            'a day still to come this year belongs to last year' => [$receipt('២៨ ធ្នូ ២០២១'), '2025-12-28T11:18', true],
+            'a much older year' => [$receipt('៥ មករា ២០១៩'), '2026-01-05T11:18', true],
+            'a recent receipt is kept' => [$receipt('២០ ធ្នូ ២០២៦'), '2026-12-20T11:18', false],
+            'last month of last year is kept' => [$receipt('៣១ ធ្នូ ២០២៥'), '2025-12-31T11:18', false],
+        ];
     }
 
     #[DataProvider('receiptTexts')]
