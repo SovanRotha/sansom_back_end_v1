@@ -91,7 +91,8 @@ class NotificationController extends Controller
     private function presentPreferences(NotificationPreference $preferences): array
     {
         $data = $preferences->toArray();
-        $data['telegram_linked'] = filled($preferences->telegram_chat_id);
+        $data['telegram_linked'] = $preferences->hasPrivateTelegramChat();
+        $data['telegram_account'] = $preferences->telegramAccountLabel();
         unset($data['telegram_link_expires_at']);
 
         return $data;

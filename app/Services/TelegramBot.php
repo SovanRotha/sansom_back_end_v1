@@ -4,14 +4,97 @@ namespace App\Services;
 
 use App\Models\Notification;
 use App\Models\NotificationPreference;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class TelegramBot
 {
-    public function __construct(private readonly TelegramNotificationFormatter $formatter) {}
+    public function __construct(
+        private readonly TelegramNotificationFormatter $formatter,
+        private readonly TelegramExpenseRecorder $expenses,
+    ) {}
 
-    public function handleStartMessage(string $text, string $chatId): bool
+    /**
+     * Handle one update from Telegram, from the webhook or from polling. Telegram sends an
+     * update again when it is not sure it arrived, so each one is only handled once.
+     *
+     * @param  array<string, mixed>  $update
+     */
+    public function handleUpdate(array $update): void
+    {
+        $message = $update['message'] ?? null;
+        if (! is_array($message)) {
+            return;
+        }
+        $updateId = $update['update_id'] ?? null;
+        if (is_numeric($updateId) && ! Cache::add('telegram-update:'.$updateId, true, now()->addDay())) {
+            return;
+        }
+
+        $this->handleMessage($message);
+    }
+
+    /** @param  array<string, mixed>  $message */
+    public function handleMessage(array $message): void
+    {
+        $text = $message['text'] ?? null;
+        $chatId = data_get($message, 'chat.id');
+        if (! is_string($text) || ! is_numeric($chatId)) {
+            return;
+        }
+        $chatId = (string) $chatId;
+        $text = trim($text);
+        $isLinkMessage = preg_match('/^\/start\s+([A-Za-z0-9_-]{20,64})$/', $text) === 1;
+
+        // In a group everyone would see the alerts and could add spending, so only a private chat is used.
+        if (data_get($message, 'chat.type') !== 'private' || ! NotificationPreference::isPrivateChatId($chatId)
+            || (string) data_get($message, 'from.id') !== $chatId) {
+            if ($isLinkMessage) {
+                $this->sendMessage($chatId, '🔒 For your privacy, Sansom only connects in a private chat. Open a private chat with this bot and use the link from Notification settings there.');
+            }
+
+            return;
+        }
+
+        if ($isLinkMessage) {
+            $this->handleStartMessage($text, $chatId, $message['from'] ?? []);
+
+            return;
+        }
+
+        $preferences = NotificationPreference::query()
+            ->with('user.settings')
+            ->where('telegram_chat_id', $chatId)
+            ->where('telegram_enabled', true)
+            ->first();
+        if ($preferences?->user === null) {
+            $this->sendMessage($chatId, "👋 This chat is not connected to Sansom yet.\n\nSign in on the Sansom website, open Notifications, and tap Connect Telegram.\n\n👋 ឆាតនេះមិនទាន់ភ្ជាប់ជាមួយ Sansom នៅឡើយទេ។ ចូលគេហទំព័រ Sansom ទៅកាន់ ការជូនដំណឹង ហើយចុច ភ្ជាប់ Telegram។");
+
+            return;
+        }
+
+        $command = strtolower((string) preg_replace('/@\S+$/', '', strtok($text, " \n") ?: ''));
+        try {
+            $reply = match ($command) {
+                '/start', '/help' => $this->expenses->help($this->expenses->speaksKhmer($preferences->user, $text)),
+                '/undo' => $this->expenses->undo($preferences),
+                default => str_starts_with($command, '/')
+                    ? $this->expenses->help($this->expenses->speaksKhmer($preferences->user, $text))
+                    : $this->expenses->record($preferences, $text),
+            };
+        } catch (\Throwable $exception) {
+            report($exception);
+            $reply = $this->expenses->speaksKhmer($preferences->user, $text)
+                ? '😵 មានបញ្ហាបន្តិច។ សូមព្យាយាមម្តងទៀត។'
+                : '😵 Something went wrong. Please try again.';
+        }
+
+        $this->sendMessage($chatId, $reply);
+    }
+
+    /** @param  array<string, mixed>  $from  Who sent the message, as Telegram describes them. */
+    public function handleStartMessage(string $text, string $chatId, array $from = []): bool
     {
         if (! preg_match('/^\/start\s+([A-Za-z0-9_-]{20,64})$/', trim($text), $matches)) {
             return false;
@@ -37,13 +120,32 @@ class TelegramBot
             return true;
         }
 
+        $username = is_string($from['username'] ?? null) ? mb_substr($from['username'], 0, 64) : null;
+        $name = trim(implode(' ', array_filter([
+            is_string($from['first_name'] ?? null) ? $from['first_name'] : null,
+            is_string($from['last_name'] ?? null) ? $from['last_name'] : null,
+        ])));
         $preferences->update([
             'telegram_chat_id' => $chatId,
             'telegram_enabled' => true,
             'telegram_link_token' => null,
             'telegram_link_expires_at' => null,
+            'telegram_username' => $username,
+            'telegram_name' => $name !== '' ? mb_substr($name, 0, 128) : null,
+            'telegram_last_transaction_ids' => null,
         ]);
-        $this->sendMessage($chatId, "✅ Sansom notifications are now connected to this Telegram chat.\n\n🟢 Money in\n🔴 Money out\n🔵 Transfer");
+
+        // Told on the website too, so a link that someone else opened does not go unnoticed.
+        $account = $preferences->telegramAccountLabel() ?? 'a Telegram account';
+        Notification::query()->create([
+            'user_id' => $preferences->user_id,
+            'type' => 'security',
+            'title' => 'Telegram connected',
+            'message' => "Your Sansom alerts now go to {$account} on Telegram. If this was not you, disconnect it in Notifications.",
+            'data' => ['telegram_account' => $account],
+        ]);
+
+        $this->sendMessage($chatId, "✅ Sansom notifications are now connected to this Telegram chat.\n\n🟢 Money in\n🔴 Money out\n🔵 Transfer\n\n📝 You can also record spending here: send “coffee 2.5” or “កាហ្វេ 2.5”. Send /help for more.");
 
         return true;
     }
@@ -55,7 +157,8 @@ class TelegramBot
             ->where('telegram_enabled', true)
             ->whereNotNull('telegram_chat_id')
             ->first();
-        if (! $preferences) {
+        // A chat linked before only private chats were allowed may be a group, where others would read it.
+        if (! $preferences || ! $preferences->hasPrivateTelegramChat()) {
             return false;
         }
 

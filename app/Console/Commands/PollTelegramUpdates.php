@@ -10,7 +10,7 @@ class PollTelegramUpdates extends Command
 {
     protected $signature = 'telegram:poll {--delete-webhook : Remove an existing webhook before polling} {--once : Process one batch of updates and exit}';
 
-    protected $description = 'Listen for Telegram account-linking messages using long polling.';
+    protected $description = 'Listen for Telegram messages (account links and spending) using long polling.';
 
     public function handle(TelegramBot $telegram): int
     {
@@ -32,7 +32,7 @@ class PollTelegramUpdates extends Command
         }
 
         $offset = null;
-        $this->info('Listening for Telegram account links. Press Ctrl+C to stop.');
+        $this->info('Listening for Telegram messages. Press Ctrl+C to stop.');
         do {
             try {
                 $response = Http::timeout(40)->get($baseUrl.'/getUpdates', array_filter([
@@ -48,11 +48,8 @@ class PollTelegramUpdates extends Command
 
                 foreach ($response->json('result', []) as $update) {
                     $offset = ((int) ($update['update_id'] ?? 0)) + 1;
-                    $message = $update['message'] ?? null;
-                    $text = is_array($message) ? ($message['text'] ?? null) : null;
-                    $chatId = is_array($message) ? data_get($message, 'chat.id') : null;
-                    if (is_string($text) && is_numeric($chatId)) {
-                        $telegram->handleStartMessage($text, (string) $chatId);
+                    if (is_array($update)) {
+                        $telegram->handleUpdate($update);
                     }
                 }
             } catch (\Throwable) {

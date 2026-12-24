@@ -45,6 +45,9 @@ class TelegramController extends Controller
             'telegram_chat_id' => null,
             'telegram_link_token' => null,
             'telegram_link_expires_at' => null,
+            'telegram_username' => null,
+            'telegram_name' => null,
+            'telegram_last_transaction_ids' => null,
         ]);
 
         return response()->json(['data' => ['telegram_enabled' => false, 'telegram_linked' => false]]);
@@ -56,14 +59,7 @@ class TelegramController extends Controller
         abort_unless(is_string($secret) && $secret !== '', 503);
         abort_unless(hash_equals($secret, (string) $request->header('X-Telegram-Bot-Api-Secret-Token')), 403);
 
-        $message = $request->input('message');
-        $text = is_array($message) ? ($message['text'] ?? null) : null;
-        $chatId = is_array($message) ? data_get($message, 'chat.id') : null;
-        if (! is_string($text) || ! is_numeric($chatId) || ! preg_match('/^\/start\s+([A-Za-z0-9_-]{20,64})$/', trim($text), $matches)) {
-            return response()->json(['ok' => true]);
-        }
-
-        $telegram->handleStartMessage($text, (string) $chatId);
+        $telegram->handleUpdate($request->all());
 
         return response()->json(['ok' => true]);
     }

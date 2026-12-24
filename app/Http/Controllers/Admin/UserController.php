@@ -145,7 +145,7 @@ class UserController extends Controller
             'is_blocked' => $user->isBlocked(),
             'created_at' => $user->created_at,
             'last_active_at' => $user->tokens_max_last_used_at ? Carbon::parse($user->tokens_max_last_used_at)->toJSON() : null,
-            'telegram_connected' => filled($user->notificationPreference?->telegram_chat_id),
+            'telegram_connected' => (bool) $user->notificationPreference?->hasPrivateTelegramChat(),
             'last_sign_in' => $user->latestSignIn === null ? null : [
                 'at' => $user->latestSignIn->created_at,
                 'ip_address' => $user->latestSignIn->ip_address,

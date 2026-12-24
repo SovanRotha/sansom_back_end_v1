@@ -38,6 +38,14 @@ class SetTelegramWebhook extends Command
             return self::FAILURE;
         }
 
+        // The menu of commands people see in the chat; the webhook works without it.
+        Http::timeout(10)->post("https://api.telegram.org/bot{$token}/setMyCommands", [
+            'commands' => [
+                ['command' => 'help', 'description' => 'How to record spending'],
+                ['command' => 'undo', 'description' => 'Remove what was just recorded'],
+            ],
+        ]);
+
         $this->info('Telegram webhook registered.');
 
         return self::SUCCESS;
