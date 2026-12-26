@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Currency;
+use App\Models\ExchangeRate;
 use App\Models\FinancialAccount;
+use App\Models\Transaction;
 use App\Models\TransactionCategory;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -280,6 +282,42 @@ class TransactionImportTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseMissing('imported_transactions', ['status' => 'imported']);
+    }
+
+    public function test_dollars_recorded_into_a_riel_account_are_converted_at_the_saved_rate(): void
+    {
+        ExchangeRate::query()->create(['base_code' => 'USD', 'target_code' => 'KHR', 'rate' => 4100, 'effective_date' => '2026-01-01', 'source' => 'test']);
+        $response = $this->analyzeReceipt(self::RECEIPT_TEXT, ['code' => 'KHR', 'name' => 'Cambodian Riel', 'symbol' => '៛', 'decimal_places' => 0])->assertCreated();
+
+        $this->commitFirstRow($response, ['amount' => 0.2, 'currency_code' => 'USD'])->assertOk();
+
+        $transaction = Transaction::query()->sole();
+        $this->assertSame('820.0000', $transaction->amount);
+        $this->assertStringContainsString('Converted from 0.2 USD (1 USD = 4,100 KHR)', $transaction->notes);
+    }
+
+    public function test_riel_recorded_into_a_dollar_account_uses_the_rate_the_other_way_round(): void
+    {
+        ExchangeRate::query()->create(['base_code' => 'USD', 'target_code' => 'KHR', 'rate' => 4000, 'effective_date' => '2026-01-01', 'source' => 'test']);
+        $response = $this->analyzeReceipt(self::RECEIPT_TEXT)->assertCreated();
+
+        $this->commitFirstRow($response, ['amount' => 10000, 'currency_code' => 'KHR'])->assertOk();
+
+        $transaction = Transaction::query()->sole();
+        $this->assertSame('2.5000', $transaction->amount);
+        $this->assertStringContainsString('Converted from 10,000 KHR (1 USD = 4,000 KHR)', $transaction->notes);
+    }
+
+    public function test_without_any_exchange_rate_nothing_is_recorded_and_the_fix_is_explained(): void
+    {
+        config(['services.fastforex.api_key' => null]);
+        $response = $this->analyzeReceipt(self::RECEIPT_TEXT, ['code' => 'KHR', 'name' => 'Cambodian Riel', 'symbol' => '៛', 'decimal_places' => 0])->assertCreated();
+
+        $this->commitFirstRow($response, ['amount' => 1, 'currency_code' => 'USD'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.transactions.0', 'There is no exchange rate from USD to KHR yet, so it cannot be added to Saving. Rates are fetched every day, so try again later, or choose an account in USD.');
+
+        $this->assertDatabaseCount('transactions', 0);
     }
 
     /** @param array<string, mixed> $changes */

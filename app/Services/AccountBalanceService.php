@@ -93,6 +93,14 @@ class AccountBalanceService
         if ($from === null || $to === null) {
             return null;
         }
+
+        return $this->exchangeRateBetweenCodes($from, $to, $date);
+    }
+
+    /** How many of $toCode one $fromCode was worth on $date, from the saved rates; null when none is saved. */
+    public function exchangeRateBetweenCodes(string $fromCode, string $toCode, CarbonImmutable $date): ?float
+    {
+        [$from, $to] = [Currency::normalCode($fromCode), Currency::normalCode($toCode)];
         if ($from === $to) {
             return 1;
         }

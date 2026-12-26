@@ -9,6 +9,7 @@ use App\Models\Transaction;
 use App\Models\TransactionImport;
 use App\Rules\Own;
 use App\Services\AccountBalanceService;
+use App\Services\ExchangeRateUpdater;
 use App\Services\NotificationService;
 use App\Services\OpenRouterClient;
 use App\Services\OpenRouterException;
@@ -97,7 +98,7 @@ class TransactionImportController extends Controller
         ], 201);
     }
 
-    public function commit(Request $request, TransactionImport $transactionImport, NotificationService $notifications, AccountBalanceService $balances): JsonResponse
+    public function commit(Request $request, TransactionImport $transactionImport, NotificationService $notifications, AccountBalanceService $balances, ExchangeRateUpdater $rates): JsonResponse
     {
         abort_unless((int) $transactionImport->user_id === (int) $request->user()->id, 404);
         $validated = $request->validate([
@@ -124,7 +125,16 @@ class TransactionImportController extends Controller
 
         $account = FinancialAccount::query()->with('currency')->findOrFail($transactionImport->account_id);
         $accountCode = $this->currencyCode($account);
-        $created = $balances->guard([$account->id], $request->user(), function () use ($validated, $transactionImport, $request, $account, $accountCode): array {
+        // An amount in another currency is converted into the account's. Fetch today's rates first if one is missing.
+        $missingRate = collect($validated['transactions'])->contains(function (array $item) use ($balances, $accountCode): bool {
+            $code = strtoupper((string) ($item['currency_code'] ?? $accountCode));
+
+            return $balances->exchangeRateBetweenCodes($code, $accountCode, CarbonImmutable::parse($item['transaction_date'])) === null;
+        });
+        if ($missingRate) {
+            $rates->ensureToday();
+        }
+        $created = $balances->guard([$account->id], $request->user(), function () use ($validated, $transactionImport, $request, $account, $accountCode, $balances): array {
             $posted = [];
             foreach ($validated['transactions'] as $item) {
                 $row = ImportedTransaction::query()
@@ -136,14 +146,30 @@ class TransactionImportController extends Controller
                     continue;
                 }
                 $code = strtoupper((string) ($item['currency_code'] ?? $accountCode));
+                $amount = (float) $item['amount'];
+                $conversion = null;
                 if ($code !== $accountCode) {
-                    throw ValidationException::withMessages([
-                        'transactions' => ["{$code} does not match the selected account currency ({$accountCode}). Choose an account in {$code} or correct the currency."],
-                    ]);
+                    $rate = $balances->exchangeRateBetweenCodes($code, $accountCode, CarbonImmutable::parse($item['transaction_date']));
+                    if ($rate === null) {
+                        throw ValidationException::withMessages([
+                            'transactions' => ["There is no exchange rate from {$code} to {$accountCode} yet, so it cannot be added to {$account->name}. Rates are fetched every day, so try again later, or choose an account in {$code}."],
+                        ]);
+                    }
+                    $converted = round($amount * $rate, (int) ($account->currency?->decimal_places ?? 2));
+                    if ($converted <= 0) {
+                        throw ValidationException::withMessages([
+                            'transactions' => ["{$this->plainNumber($amount)} {$code} is too small to record in {$accountCode}."],
+                        ]);
+                    }
+                    $conversion = "Converted from {$this->plainNumber($amount)} {$code} ({$this->rateText($rate, $code, $accountCode)})";
+                    $amount = $converted;
                 }
 
                 $reference = trim((string) ($item['reference'] ?? ''));
                 $notes = 'Imported from bank file '.$transactionImport->file_name;
+                if ($conversion !== null) {
+                    $notes .= ' · '.$conversion;
+                }
                 if ($reference !== '') {
                     $notes .= ' · Bank reference: '.$reference;
                 }
@@ -159,7 +185,7 @@ class TransactionImportController extends Controller
                     'user_id' => $request->user()->id,
                     'account_id' => $account->id,
                     'category_id' => $item['category_id'] ?? null,
-                    'amount' => $item['amount'],
+                    'amount' => $amount,
                     'currency_id' => $account->currency_id,
                     'transaction_date' => $item['transaction_date'],
                     'description' => $item['description'] ?? 'Bank transaction',
@@ -551,6 +577,20 @@ class TransactionImportController extends Controller
     }
 
     /** Older currencies may hold a number as their code and the real code as their name. */
+    /** 4100 as "4,100" and 2.5 as "2.5": as many decimals as the number needs, up to four. */
+    private function plainNumber(float $value): string
+    {
+        return rtrim(rtrim(number_format($value, 4, '.', ','), '0'), '.');
+    }
+
+    /** "1 USD = 4,100 KHR", written from the side where one unit is worth more than one of the other. */
+    private function rateText(float $rate, string $from, string $to): string
+    {
+        return $rate >= 1
+            ? "1 {$from} = {$this->plainNumber($rate)} {$to}"
+            : "1 {$to} = {$this->plainNumber(1 / $rate)} {$from}";
+    }
+
     private function currencyCode(FinancialAccount $account): string
     {
         $code = strtoupper((string) $account->currency?->code);
