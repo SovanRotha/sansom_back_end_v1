@@ -12,12 +12,16 @@ fi
 
 # Telegram sends "/start" messages, which link accounts, to the webhook. Register it on every
 # start so it always points at this server. TELEGRAM_WEBHOOK_URL overrides the address; Railway
-# gives the public domain itself. A local `php artisan telegram:poll --delete-webhook` removes
-# it again, so use a separate bot for local work.
+# and Render give the public address themselves. A bot has one webhook, so two servers sharing
+# a bot take it from each other on every start. A local `php artisan telegram:poll --delete-webhook`
+# removes it again, so use a separate bot for local work.
 if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_WEBHOOK_SECRET:-}" ]; then
     webhook="${TELEGRAM_WEBHOOK_URL:-}"
     if [ -z "$webhook" ] && [ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ]; then
         webhook="https://${RAILWAY_PUBLIC_DOMAIN}/api/telegram/webhook"
+    fi
+    if [ -z "$webhook" ] && [ -n "${RENDER_EXTERNAL_URL:-}" ]; then
+        webhook="${RENDER_EXTERNAL_URL%/}/api/telegram/webhook"
     fi
     php artisan telegram:set-webhook $webhook || echo "Telegram webhook was not registered; Telegram linking will not work."
 fi

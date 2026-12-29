@@ -1,7 +1,11 @@
 # The Sansom API for a server: Railway, Render, Fly.io or any machine that runs Docker.
 FROM dunglas/frankenphp:1-php8.5
 
-RUN install-php-extensions pdo_pgsql intl zip opcache pcntl
+RUN install-php-extensions pdo_pgsql intl zip opcache pcntl \
+    # The image lets FrankenPHP open ports 80 and 443 through a file capability. Some hosts, Render
+    # among them, refuse to start a program that has one ("operation not permitted", exit 126).
+    # Sansom listens on $PORT, above 1024, so it does not need it.
+    && setcap -r /usr/local/bin/frankenphp
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
