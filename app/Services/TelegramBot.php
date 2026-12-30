@@ -13,6 +13,7 @@ class TelegramBot
     public function __construct(
         private readonly TelegramNotificationFormatter $formatter,
         private readonly TelegramExpenseRecorder $expenses,
+        private readonly KhmerSpeech $speech,
     ) {}
 
     /**
@@ -162,11 +163,49 @@ class TelegramBot
             return false;
         }
 
-        return $this->sendMessage(
+        $sent = $this->sendMessage(
             $preferences->telegram_chat_id,
             $this->formatter->format($notification),
             'HTML',
         );
+
+        // The AI recommendations can also be heard, in Khmer, right after the text.
+        $speech = $notification->data['voice_km'] ?? null;
+        if ($sent && is_string($speech) && trim($speech) !== '') {
+            $audio = $this->speech->synthesize($speech);
+            if ($audio !== null) {
+                $this->sendVoice($preferences->telegram_chat_id, $audio);
+            }
+        }
+
+        return $sent;
+    }
+
+    /** @param  string  $audio  Ogg Opus, so Telegram shows it as a voice message. */
+    public function sendVoice(string $chatId, string $audio): bool
+    {
+        $token = config('services.telegram.bot_token');
+        if (! is_string($token) || $token === '') {
+            return false;
+        }
+
+        try {
+            $response = Http::timeout(15)
+                ->attach('voice', $audio, 'sansom.ogg', ['Content-Type' => 'audio/ogg'])
+                ->post("https://api.telegram.org/bot{$token}/sendVoice", ['chat_id' => $chatId]);
+
+            if (! $response->successful() || ! $response->json('ok')) {
+                Log::warning('Telegram voice delivery failed.', ['status' => $response->status()]);
+
+                return false;
+            }
+
+            return true;
+        } catch (\Throwable $exception) {
+            Log::warning('Telegram voice delivery failed.', ['exception' => $exception::class]);
+
+            return false;
+        }
     }
 
     public function sendMessage(string $chatId, string $message, ?string $parseMode = null): bool

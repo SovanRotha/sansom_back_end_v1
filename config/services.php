@@ -41,6 +41,14 @@ return [
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
     ],
 
+    // Reads the daily AI recommendations aloud in Khmer on Telegram. The free tier covers
+    // 500,000 characters a month. Without a key the recommendations are sent as text only.
+    'azure_speech' => [
+        'key' => env('AZURE_SPEECH_KEY'),
+        'region' => env('AZURE_SPEECH_REGION', 'southeastasia'),
+        'voice' => env('AZURE_SPEECH_VOICE', 'km-KH-SreymomNeural'),
+    ],
+
     'openrouter' => [
         'api_key' => env('OPENROUTER_API_KEY') ?: env('openrouter_api_key'),
         'model' => env('OPENROUTER_MODEL', 'google/gemma-4-31b-it:free'),

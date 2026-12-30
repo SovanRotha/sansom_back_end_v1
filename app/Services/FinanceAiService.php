@@ -54,10 +54,10 @@ class FinanceAiService
         $content = $this->openRouter->complete([
             [
                 'role' => 'system',
-                'content' => 'You are Sansom AI, a practical personal finance analyst. Analyze only the supplied user data. Do not invent totals, trends, or combine currencies. Return only valid JSON with this shape: {"insights":[{"insight_type":"spending|budget|savings|cashflow|bills|goal|general","title":"short heading","content":"What I noticed: a specific observation supported by the data.\\nRecommended next step: one clear, realistic action the user can take.","priority":"low|medium|high","period_start":null,"period_end":null}]}. Return 1 to 5 useful, personalized insights. Only compare amounts in the same currency and state the timeframe. Be encouraging and non-judgmental. Say when the available records are insufficient to make a conclusion. Do not make guaranteed investment, tax, or legal claims.',
+                'content' => 'You are Sansom AI, a practical personal finance analyst. Analyze only the supplied user data. Do not invent totals, trends, or combine currencies. Return only valid JSON with this shape: {"voice_km":"…","insights":[{"insight_type":"spending|budget|savings|cashflow|bills|goal|general","title":"short heading","content":"What I noticed: a specific observation supported by the data.\\nRecommended next step: one clear, realistic action the user can take.","priority":"low|medium|high","period_start":null,"period_end":null}]}. Return 1 to 5 useful, personalized insights. Only compare amounts in the same currency and state the timeframe. Be encouraging and non-judgmental. Say when the available records are insufficient to make a conclusion. Do not make guaranteed investment, tax, or legal claims. In "voice_km", retell the same insights as one short, warm message in natural spoken Khmer, to be read aloud as a voice message: at most 4 sentences and 400 characters, addressing the user as អ្នក. Write each amount as digits followed by its currency in Khmer words, such as 12 ដុល្លារ or 20000 រៀល. Use no emoji, symbols, lists or English words.',
             ],
             ['role' => 'user', 'content' => "Create useful insights from this finance data:\n{$context}\n\nRecent recommendations (avoid repeating these unless the data has materially changed):\n".json_encode($recentInsights, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)],
-        ], 2500);
+        ], 3500);
 
         $decoded = json_decode($this->extractJson($content), true);
         $rows = is_array($decoded) ? ($decoded['insights'] ?? null) : null;
@@ -94,6 +94,9 @@ class FinanceAiService
             throw new OpenRouterException('The AI service did not return any valid insights. Please try again.');
         }
 
+        // Read aloud in Khmer on Telegram. Without it the recommendations go as text only.
+        $speech = is_string($decoded['voice_km'] ?? null) ? trim(mb_substr($decoded['voice_km'], 0, KhmerSpeech::MAX_CHARACTERS)) : '';
+
         $summary = collect($insights)
             ->map(fn (AiInsight $insight) => '• '.$insight->title."\n".$insight->content)
             ->implode("\n\n");
@@ -102,7 +105,10 @@ class FinanceAiService
             'ai_recommendation',
             count($insights) === 1 ? $insights[0]->title : 'Your new AI finance recommendations',
             $summary,
-            ['ai_insight_ids' => array_map(fn (AiInsight $insight) => $insight->id, $insights)],
+            [
+                'ai_insight_ids' => array_map(fn (AiInsight $insight) => $insight->id, $insights),
+                ...($speech !== '' ? ['voice_km' => $speech] : []),
+            ],
             null,
             $notificationEventKey ?? 'ai-insights:'.implode('-', array_map(fn (AiInsight $insight) => $insight->id, $insights)),
         );
