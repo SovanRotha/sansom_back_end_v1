@@ -99,7 +99,9 @@ class TelegramLoginTest extends TestCase
             ->assertJsonPath('data.user.id', $user->id);
         $this->assertNotNull(PersonalAccessToken::findToken($response->json('data.token'))->expires_at);
 
-        // Collected once; the same key and secret get nothing more.
+        // A page that reloaded before the answer arrived can ask again for a short while, then never.
+        $this->check($login)->assertJsonPath('data.status', 'signed_in')->assertJsonPath('data.user.id', $user->id);
+        $this->travel(3)->minutes();
         $this->check($login)->assertJsonPath('data.status', 'expired');
     }
 

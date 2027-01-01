@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
  * on the way, so the bot works straight after.
  *
  * A request lives in the cache, never in the database:
- * pending → confirmed (with the account, or none yet) or denied.
+ * pending → confirmed (with the account, or none yet) or denied; once signed in it stays a short while.
  */
 class TelegramLogin
 {
@@ -23,6 +23,12 @@ class TelegramLogin
 
     /** After the tap, time to type a name and email for a new account. */
     private const FINISH_SECONDS = 600;
+
+    /**
+     * After signing in, how long the same browser may ask again. A phone can pause or reload the page
+     * while the answer is on its way; without this the sign-in would be used up and lost.
+     */
+    private const ASK_AGAIN_SECONDS = 120;
 
     /** The start parameter: https://t.me/bot?start=login_… */
     public const START_PREFIX = 'login_';
@@ -161,7 +167,9 @@ class TelegramLogin
         if ($user === null) {
             return ['status' => 'needs_account', 'name' => self::telegramName($login['from'])];
         }
-        $this->forget($key);
+        if (! isset($login['signed_in_at'])) {
+            $this->save($key, [...$login, 'signed_in_at' => now()->getTimestamp()], self::ASK_AGAIN_SECONDS);
+        }
 
         return ['status' => 'signed_in', 'user' => $user, 'chat_id' => $login['chat_id'], 'from' => $login['from']];
     }
