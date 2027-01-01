@@ -10,6 +10,7 @@ use App\Models\Notification;
 use App\Models\RecurringTransaction;
 use App\Models\Transaction;
 use App\Models\UserSetting;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -35,6 +36,8 @@ class TelegramNotificationFormatter
             'monthly_summary' => $this->formatMonthlySummary($notification),
             'ai_recommendation' => $this->formatRecommendation($notification),
             'record_change' => $this->formatRecordChange($notification),
+            'rent_reminder' => $this->formatRent($notification),
+            'rent_payment' => $this->formatRentPayment($notification),
             default => null,
         };
 
@@ -253,6 +256,59 @@ class TelegramNotificationFormatter
         ) ?? $body;
 
         return '🤖 <b>'.$this->escape($notification->title)."</b>\n\n<blockquote>".trim($body).'</blockquote>';
+    }
+
+    private function formatRent(Notification $notification): string
+    {
+        $data = $notification->data ?? [];
+        if (($data['kind'] ?? null) === 'meters') {
+            return $this->card('⚡', $notification->title, [
+                '🏠' => implode(', ', (array) ($data['rooms'] ?? [])),
+                '📅' => $data['period'] ?? null,
+            ], 'Open Rentals and tap <b>Read meters</b>.');
+        }
+
+        return $this->card(($data['kind'] ?? null) === 'due' ? '⏰' : '🚨', $notification->title.'  '.($data['owed'] ?? ''), [
+            '🏠' => collect([$data['property'] ?? null, $data['room'] ?? null])->filter()->implode(' · '),
+            '👤' => $data['tenant'] ?? null,
+            '🧾' => $data['period'] ?? null,
+            '📅' => isset($data['due_date']) ? 'Due '.CarbonImmutable::parse($data['due_date'])->format('j M Y') : null,
+        ], isset($data['rental_bill_id'], $data['room'])
+            ? 'Paid part? Send <code>'.$this->escape($data['room'].' paid 50').'</code> here.'
+            : null);
+    }
+
+    private function formatRentPayment(Notification $notification): string
+    {
+        $data = $notification->data ?? [];
+        $owed = $data['owed'] ?? null;
+
+        return $this->card('🟢', 'Rent received  +'.($data['amount'] ?? ''), [
+            '🏠' => collect([$data['property'] ?? null, $data['room'] ?? null])->filter()->implode(' · '),
+            '👤' => $data['tenant'] ?? null,
+            '🧾' => isset($data['period']) ? $data['period'].' · paid '.($data['paid_so_far'] ?? '').' of '.($data['total'] ?? '') : null,
+            '💰' => isset($data['account']) ? 'Into '.$data['account'] : null,
+            '📅' => isset($data['paid_on']) ? CarbonImmutable::parse($data['paid_on'])->format('j M Y') : null,
+        ], $owed === null ? '✅ <b>Paid in full</b>' : '⏳ Still owes <b>'.$this->escape($owed).'</b>');
+    }
+
+    /**
+     * Buttons under a notification: a late or due rent alert can be marked paid from the chat.
+     *
+     * @return list<list<array{text: string, callback_data: string}>>|null
+     */
+    public function buttons(Notification $notification): ?array
+    {
+        $data = $notification->data ?? [];
+        if ($notification->type !== 'rent_reminder' || ! in_array($data['kind'] ?? null, ['due', 'late'], true)
+            || ! is_numeric($data['rental_bill_id'] ?? null)) {
+            return null;
+        }
+
+        return [[[
+            'text' => trim('✅ Paid in full '.($data['owed'] ?? '')),
+            'callback_data' => 'rf:'.(int) $data['rental_bill_id'],
+        ]]];
     }
 
     private function formatDefault(Notification $notification): string

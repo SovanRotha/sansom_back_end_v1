@@ -192,5 +192,15 @@ class TransactionController extends Controller
                 'amount' => ['This was saved to a goal. Change or delete it under Savings goals, in Contributions.'],
             ]);
         }
+        if ($transaction->rentalPayment()->exists()) {
+            throw ValidationException::withMessages([
+                'amount' => ['This is a rent payment. Change or delete it under Rentals, on its bill.'],
+            ]);
+        }
+        if ($transaction->rentalExpense()->exists()) {
+            throw ValidationException::withMessages([
+                'amount' => ['This is a rental property cost. Change or delete it under Rentals, in the property\'s costs.'],
+            ]);
+        }
     }
 }

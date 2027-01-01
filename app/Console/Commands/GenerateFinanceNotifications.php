@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\GoalReminders;
 use App\Services\NotificationService;
+use App\Services\RentReminders;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -18,9 +19,9 @@ class GenerateFinanceNotifications extends Command
 {
     protected $signature = 'notifications:generate';
 
-    protected $description = 'Create due-date reminders for bills, savings goals, recurring transactions, and budgets.';
+    protected $description = 'Create due-date reminders for bills, rent, savings goals, recurring transactions, and budgets.';
 
-    public function handle(NotificationService $notifications, GoalReminders $reminders): int
+    public function handle(NotificationService $notifications, GoalReminders $reminders, RentReminders $rent): int
     {
         $today = Carbon::today();
 
@@ -40,6 +41,8 @@ class GenerateFinanceNotifications extends Command
                     'bill:'.$bill->id.':'.$dueDate->toDateString().':'.($days < 0 ? 'overdue' : 'upcoming'),
                 );
             });
+
+        $rent->remind();
 
         Goal::query()->with(['currency', 'user.settings'])->where('status', 'active')
             ->each(fn (Goal $goal) => $reminders->remind($goal, CarbonImmutable::parse(CarbonImmutable::now($goal->user->timezone())->toDateString())));

@@ -54,6 +54,18 @@ class Transaction extends Model
         return $this->belongsTo(FinancialAccount::class, 'transfer_account_id');
     }
 
+    /** The rent payment that put this money in the account. */
+    public function rentalPayment(): HasOne
+    {
+        return $this->hasOne(RentalPayment::class);
+    }
+
+    /** The rental property cost that took this money out of the account. */
+    public function rentalExpense(): HasOne
+    {
+        return $this->hasOne(RentalExpense::class);
+    }
+
     /** The savings goal deposit that this transaction carries out. */
     public function goalContribution(): HasOne
     {

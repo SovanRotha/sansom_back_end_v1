@@ -30,7 +30,7 @@ class SetTelegramWebhook extends Command
         $response = Http::timeout(10)->post("https://api.telegram.org/bot{$token}/setWebhook", [
             'url' => $url,
             'secret_token' => $secret,
-            'allowed_updates' => ['message'],
+            'allowed_updates' => ['message', 'callback_query'],
         ]);
         if (! $response->successful() || ! $response->json('ok')) {
             $this->error('Telegram rejected the webhook configuration. Check the bot token and public URL.');

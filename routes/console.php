@@ -6,7 +6,9 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('exchange-rates:update')->dailyAt('00:10');
-Schedule::command('notifications:generate')->dailyAt('08:00');
+// 8:00 in Cambodia, so rent and budget reminders come in the morning; it is still the same
+// day in UTC then (01:00), so nothing that counts days in UTC moves to another day.
+Schedule::command('notifications:generate')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
 // Old security log entries; see ActivityLog::KEEP_DAYS.
 Schedule::command('model:prune', ['--model' => [ActivityLog::class]])->dailyAt('02:30');
 // From 8:00 every hour until 20:00: whoever already has today's analysis is skipped, so it

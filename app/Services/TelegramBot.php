@@ -13,6 +13,7 @@ class TelegramBot
     public function __construct(
         private readonly TelegramNotificationFormatter $formatter,
         private readonly TelegramExpenseRecorder $expenses,
+        private readonly TelegramRentRecorder $rent,
     ) {}
 
     /**
@@ -24,7 +25,8 @@ class TelegramBot
     public function handleUpdate(array $update): void
     {
         $message = $update['message'] ?? null;
-        if (! is_array($message)) {
+        $callback = $update['callback_query'] ?? null;
+        if (! is_array($message) && ! is_array($callback)) {
             return;
         }
         $updateId = $update['update_id'] ?? null;
@@ -32,7 +34,7 @@ class TelegramBot
             return;
         }
 
-        $this->handleMessage($message);
+        is_array($callback) ? $this->handleCallback($callback) : $this->handleMessage($message);
     }
 
     /** @param  array<string, mixed>  $message */
@@ -75,13 +77,15 @@ class TelegramBot
         }
 
         $command = strtolower((string) preg_replace('/@\S+$/', '', strtok($text, " \n") ?: ''));
+        $forwarded = isset($message['forward_origin']) || isset($message['forward_date']);
+        $sentAt = data_get($message, 'forward_origin.date') ?? data_get($message, 'forward_date');
         try {
-            $reply = match ($command) {
-                '/start', '/help' => $this->expenses->help($this->expenses->speaksKhmer($preferences->user, $text)),
-                '/undo' => $this->expenses->undo($preferences),
-                default => str_starts_with($command, '/')
-                    ? $this->expenses->help($this->expenses->speaksKhmer($preferences->user, $text))
-                    : $this->expenses->record($preferences, $text),
+            $reply = match (true) {
+                $command === '/undo' => $this->expenses->undo($preferences),
+                str_starts_with($command, '/') => $this->help($preferences, $text),
+                // Rent first, because "Room 3 paid 50" would otherwise be spending of 50.
+                default => $this->rent->handle($preferences, $text, $forwarded, is_numeric($sentAt) ? (int) $sentAt : null)
+                    ?? $this->expenses->record($preferences, $text),
             };
         } catch (\Throwable $exception) {
             report($exception);
@@ -90,7 +94,71 @@ class TelegramBot
                 : '😵 Something went wrong. Please try again.';
         }
 
-        $this->sendMessage($chatId, $reply);
+        if (is_string($reply)) {
+            $this->sendMessage($chatId, $reply);
+
+            return;
+        }
+        foreach ($reply as $message) {
+            $this->sendReply($chatId, $message);
+        }
+    }
+
+    /**
+     * A tap on a button under one of the bot's messages. Only the linked person's own private chat counts.
+     *
+     * @param  array<string, mixed>  $callback
+     */
+    public function handleCallback(array $callback): void
+    {
+        $callbackId = (string) ($callback['id'] ?? '');
+        $data = $callback['data'] ?? null;
+        $chatId = data_get($callback, 'message.chat.id');
+        if (! is_string($data) || ! is_numeric($chatId) || data_get($callback, 'message.chat.type') !== 'private'
+            || (string) data_get($callback, 'from.id') !== (string) $chatId) {
+            $this->answerCallback($callbackId);
+
+            return;
+        }
+        $chatId = (string) $chatId;
+        $preferences = NotificationPreference::query()
+            ->with('user.settings')
+            ->where('telegram_chat_id', $chatId)
+            ->where('telegram_enabled', true)
+            ->first();
+        if ($preferences?->user === null) {
+            $this->answerCallback($callbackId, 'This chat is not connected to Sansom.');
+
+            return;
+        }
+
+        try {
+            $result = $this->rent->handleCallback($preferences, $data);
+        } catch (\Throwable $exception) {
+            report($exception);
+            $result = ['answer' => 'Something went wrong. Please try again.', 'replies' => [], 'done' => false];
+        }
+
+        $this->answerCallback($callbackId, $result['answer']);
+        if ($result['done'] && is_numeric(data_get($callback, 'message.message_id'))) {
+            // So the same button cannot be tapped twice.
+            $this->call('editMessageReplyMarkup', [
+                'chat_id' => $chatId,
+                'message_id' => (int) data_get($callback, 'message.message_id'),
+                'reply_markup' => ['inline_keyboard' => []],
+            ]);
+        }
+        foreach ($result['replies'] as $reply) {
+            $this->sendReply($chatId, $reply);
+        }
+    }
+
+    private function help(NotificationPreference $preferences, string $text): string
+    {
+        $khmer = $this->expenses->speaksKhmer($preferences->user, $text);
+        $help = $this->expenses->help($khmer);
+
+        return $this->rent->hasRentals($preferences->user) ? $help."\n\n".$this->rent->help($khmer) : $help;
     }
 
     /** @param  array<string, mixed>  $from  Who sent the message, as Telegram describes them. */
@@ -166,10 +234,44 @@ class TelegramBot
             $preferences->telegram_chat_id,
             $this->formatter->format($notification),
             'HTML',
+            $this->formatter->buttons($notification),
         );
     }
 
-    public function sendMessage(string $chatId, string $message, ?string $parseMode = null): bool
+    /** Sends a reply: a picture with the text as its caption, or the text alone. */
+    public function sendReply(string $chatId, TelegramReply $reply): bool
+    {
+        if ($reply->photo === null) {
+            return $this->sendMessage($chatId, $reply->text, $reply->html ? 'HTML' : null, $reply->buttons);
+        }
+
+        $token = config('services.telegram.bot_token');
+        if (! is_string($token) || $token === '') {
+            return false;
+        }
+        try {
+            $fields = array_filter([
+                'chat_id' => $chatId,
+                'caption' => $reply->text,
+                'parse_mode' => $reply->html ? 'HTML' : null,
+                'reply_markup' => $reply->buttons !== null ? json_encode(['inline_keyboard' => $reply->buttons]) : null,
+            ], fn ($value): bool => $value !== null);
+            $response = Http::timeout(15)->attach('photo', $reply->photo, 'payment-qr.jpg')
+                ->post("https://api.telegram.org/bot{$token}/sendPhoto", $fields);
+            if ($response->successful() && $response->json('ok')) {
+                return true;
+            }
+            Log::warning('Telegram photo delivery failed.', ['status' => $response->status()]);
+        } catch (\Throwable $exception) {
+            Log::warning('Telegram photo delivery failed.', ['exception' => $exception::class]);
+        }
+
+        // The words matter more than the picture.
+        return $this->sendMessage($chatId, $reply->text, $reply->html ? 'HTML' : null, $reply->buttons);
+    }
+
+    /** @param  list<list<array{text: string, callback_data: string}>>|null  $buttons */
+    public function sendMessage(string $chatId, string $message, ?string $parseMode = null, ?array $buttons = null): bool
     {
         $token = config('services.telegram.bot_token');
         if (! is_string($token) || $token === '') {
@@ -185,6 +287,9 @@ class TelegramBot
             if ($parseMode !== null) {
                 $payload['parse_mode'] = $parseMode;
             }
+            if ($buttons !== null) {
+                $payload['reply_markup'] = ['inline_keyboard' => $buttons];
+            }
             $response = Http::timeout(5)->post("https://api.telegram.org/bot{$token}/sendMessage", $payload);
 
             if (! $response->successful() || ! $response->json('ok')) {
@@ -198,6 +303,28 @@ class TelegramBot
             Log::warning('Telegram message delivery failed.', ['exception' => $exception::class]);
 
             return false;
+        }
+    }
+
+    /** Stops the spinner on a tapped button, with a short note when there is one. */
+    private function answerCallback(string $callbackId, string $text = ''): void
+    {
+        if ($callbackId !== '') {
+            $this->call('answerCallbackQuery', array_filter(['callback_query_id' => $callbackId, 'text' => $text]));
+        }
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function call(string $method, array $payload): void
+    {
+        $token = config('services.telegram.bot_token');
+        if (! is_string($token) || $token === '') {
+            return;
+        }
+        try {
+            Http::timeout(5)->post("https://api.telegram.org/bot{$token}/{$method}", $payload);
+        } catch (\Throwable $exception) {
+            Log::warning('Telegram call failed.', ['method' => $method, 'exception' => $exception::class]);
         }
     }
 }

@@ -38,7 +38,7 @@ class PollTelegramUpdates extends Command
                 $response = Http::timeout(40)->get($baseUrl.'/getUpdates', array_filter([
                     'offset' => $offset,
                     'timeout' => 30,
-                    'allowed_updates' => json_encode(['message']),
+                    'allowed_updates' => json_encode(['message', 'callback_query']),
                 ], fn ($value) => $value !== null));
                 if (! $response->successful() || ! $response->json('ok')) {
                     $this->error('Telegram polling failed. Check the bot token. If the live server uses this bot, its webhook blocks polling: use a separate bot locally rather than --delete-webhook, which stops the live server from linking accounts.');

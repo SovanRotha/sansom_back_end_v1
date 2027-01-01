@@ -143,7 +143,11 @@ class TelegramExpenseRecorder
                     $this->balances->guard(
                         [$transaction->account_id],
                         $user,
-                        fn (): ?bool => $transaction->delete(),
+                        function () use ($transaction): void {
+                            // Rent sent to the bot is a payment on a bill as well, which goes with it.
+                            $transaction->rentalPayment?->delete();
+                            $transaction->delete();
+                        },
                     );
                     $removed[] = $this->money((float) $transaction->amount, $transaction->currency).($transaction->description ? ' · '.$transaction->description : '');
                 } catch (ValidationException $exception) {
@@ -231,7 +235,7 @@ class TelegramExpenseRecorder
      *
      * @return Collection<int, FinancialAccount>
      */
-    private function usableAccounts(User $user): Collection
+    public function usableAccounts(User $user): Collection
     {
         $timezone = $user->timezone();
         $lastUsed = Transaction::query()
@@ -386,7 +390,7 @@ class TelegramExpenseRecorder
      * @param  callable(): TResult  $work
      * @return TResult
      */
-    private function asUser(User $user, callable $work): mixed
+    public function asUser(User $user, callable $work): mixed
     {
         $guard = Auth::guard();
         $previous = $guard->user();
