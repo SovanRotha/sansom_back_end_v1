@@ -19,6 +19,7 @@ use App\Http\Controllers\GoalController;
 use App\Http\Controllers\GoalPlanController;
 use App\Http\Controllers\ImportedTransactionController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RecurringTransactionController;
 use App\Http\Controllers\RentalBillController;
 use App\Http\Controllers\RentalExpenseController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\RentalRoomController;
 use App\Http\Controllers\RentalSummaryController;
 use App\Http\Controllers\RentalTenantController;
 use App\Http\Controllers\TelegramController;
+use App\Http\Controllers\TelegramLoginController;
 use App\Http\Controllers\TransactionCategoryController;
 use App\Http\Controllers\TransactionController;
 use App\Http\Controllers\TransactionImportController;
@@ -47,6 +49,12 @@ use Illuminate\Support\Facades\Route;
 Route::get('app-status', [AppStatusController::class, 'show']);
 Route::post('register', [AuthController::class, 'register'])->middleware(EnsureControlIsOn::class.':registration_enabled');
 Route::post('login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('auth/google', [AuthController::class, 'google'])->middleware('throttle:login');
+Route::post('auth/telegram/start', [TelegramLoginController::class, 'start'])->middleware('throttle:login');
+Route::post('auth/telegram/check', [TelegramLoginController::class, 'check'])->middleware('throttle:telegram-login-check');
+Route::post('auth/telegram/finish', [TelegramLoginController::class, 'finish'])->middleware('throttle:login');
+Route::post('forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:password-reset');
+Route::post('reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset');
 Route::post('telegram/webhook', [TelegramController::class, 'webhook']);
 
 Route::middleware(['auth:sanctum', LogActivity::class, EnsureUserIsAdmin::class])->prefix('admin')->name('admin.')->group(function () {

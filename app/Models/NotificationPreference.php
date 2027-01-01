@@ -47,6 +47,44 @@ class NotificationPreference extends Model
         return filled($this->telegram_username) ? '@'.$this->telegram_username : ($this->telegram_name ?: null);
     }
 
+    /**
+     * Sends this person's alerts to a private Telegram chat and lets them use the bot there.
+     * Also tells them on the website, so a connection someone else made does not go unnoticed.
+     *
+     * @param  array<string, mixed>  $from  Who is using the chat, as Telegram describes them.
+     */
+    public function connectTelegram(string $chatId, array $from): void
+    {
+        $username = is_string($from['username'] ?? null) ? mb_substr($from['username'], 0, 64) : null;
+        $name = trim(implode(' ', array_filter([
+            is_string($from['first_name'] ?? null) ? $from['first_name'] : null,
+            is_string($from['last_name'] ?? null) ? $from['last_name'] : null,
+        ])));
+        $alreadyThisChat = $this->telegram_enabled && $this->telegram_chat_id === $chatId;
+
+        $this->update([
+            'telegram_chat_id' => $chatId,
+            'telegram_enabled' => true,
+            'telegram_link_token' => null,
+            'telegram_link_expires_at' => null,
+            'telegram_username' => $username,
+            'telegram_name' => $name !== '' ? mb_substr($name, 0, 128) : null,
+            'telegram_last_transaction_ids' => $alreadyThisChat ? $this->telegram_last_transaction_ids : null,
+        ]);
+
+        if ($alreadyThisChat) {
+            return;
+        }
+        $account = $this->telegramAccountLabel() ?? 'a Telegram account';
+        Notification::query()->create([
+            'user_id' => $this->user_id,
+            'type' => 'security',
+            'title' => 'Telegram connected',
+            'message' => "Your Sansom alerts now go to {$account} on Telegram. If this was not you, disconnect it in Notifications.",
+            'data' => ['telegram_account' => $account],
+        ]);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

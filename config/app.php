@@ -55,6 +55,13 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+    | The website people use. Links in emails and Telegram messages, such as the
+    | one to reset a password, open pages there.
+    */
+
+    'frontend_url' => env('FRONTEND_URL', 'https://sansom-khmer-web-application.vercel.app'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------

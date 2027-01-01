@@ -11,6 +11,8 @@ Schedule::command('exchange-rates:update')->dailyAt('00:10');
 Schedule::command('notifications:generate')->dailyAt('08:00')->timezone('Asia/Phnom_Penh');
 // Old security log entries; see ActivityLog::KEEP_DAYS.
 Schedule::command('model:prune', ['--model' => [ActivityLog::class]])->dailyAt('02:30');
+// Sign-ins made without "Remember me" end after a few hours; clear them away a day later.
+Schedule::command('sanctum:prune-expired', ['--hours' => 24])->dailyAt('02:45');
 // From 8:00 every hour until 20:00: whoever already has today's analysis is skipped, so it
 // still comes once a day, and a person the AI could not answer for is tried again.
 Schedule::command('ai:insights:daily')

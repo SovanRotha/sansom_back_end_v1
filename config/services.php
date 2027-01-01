@@ -41,6 +41,11 @@ return [
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
     ],
 
+    // "Sign in with Google": the OAuth client ID (a web client) from Google Cloud. No secret is needed.
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+    ],
+
     'openrouter' => [
         'api_key' => env('OPENROUTER_API_KEY') ?: env('openrouter_api_key'),
         'model' => env('OPENROUTER_MODEL', 'google/gemma-4-31b-it:free'),

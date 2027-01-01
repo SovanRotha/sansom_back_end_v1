@@ -10,10 +10,14 @@ use Illuminate\Support\Facades\Log;
 
 class TelegramBot
 {
+    /** Sent when a chat is connected, by the link from Notification settings or by signing in with Telegram. */
+    public const CONNECTED_MESSAGE = "✅ Sansom notifications are now connected to this Telegram chat.\n\n🟢 Money in\n🔴 Money out\n🔵 Transfer\n\n📝 You can also record spending here: send “coffee 2.5” or “កាហ្វេ 2.5”. Send /help for more.";
+
     public function __construct(
         private readonly TelegramNotificationFormatter $formatter,
         private readonly TelegramExpenseRecorder $expenses,
         private readonly TelegramRentRecorder $rent,
+        private readonly TelegramLogin $login,
     ) {}
 
     /**
@@ -55,6 +59,14 @@ class TelegramBot
             if ($isLinkMessage) {
                 $this->sendMessage($chatId, '🔒 For your privacy, Sansom only connects in a private chat. Open a private chat with this bot and use the link from Notification settings there.');
             }
+
+            return;
+        }
+
+        // "Sign in with Telegram" on the website opens the bot with a login code.
+        if (preg_match('/^\/start\s+'.TelegramLogin::START_PREFIX.'([A-Za-z0-9]{32})$/', $text, $login) === 1) {
+            $question = $this->login->askInChat($login[1], $chatId, (array) ($message['from'] ?? []));
+            $this->sendMessage($chatId, $question['text'], 'HTML', $question['buttons']);
 
             return;
         }
@@ -121,6 +133,19 @@ class TelegramBot
             return;
         }
         $chatId = (string) $chatId;
+
+        // Yes or No to signing in on the website; the chat may not have an account yet.
+        if (str_starts_with($data, 'tl:')) {
+            $result = $this->login->answerInChat($data, $chatId, (array) ($callback['from'] ?? []));
+            $this->answerCallback($callbackId, $result['answer']);
+            $this->removeButtons($chatId, $callback);
+            if ($result['reply'] !== null) {
+                $this->sendMessage($chatId, $result['reply']);
+            }
+
+            return;
+        }
+
         $preferences = NotificationPreference::query()
             ->with('user.settings')
             ->where('telegram_chat_id', $chatId)
@@ -140,17 +165,29 @@ class TelegramBot
         }
 
         $this->answerCallback($callbackId, $result['answer']);
-        if ($result['done'] && is_numeric(data_get($callback, 'message.message_id'))) {
-            // So the same button cannot be tapped twice.
-            $this->call('editMessageReplyMarkup', [
-                'chat_id' => $chatId,
-                'message_id' => (int) data_get($callback, 'message.message_id'),
-                'reply_markup' => ['inline_keyboard' => []],
-            ]);
+        if ($result['done']) {
+            $this->removeButtons($chatId, $callback);
         }
         foreach ($result['replies'] as $reply) {
             $this->sendReply($chatId, $reply);
         }
+    }
+
+    /**
+     * So the same button cannot be tapped twice.
+     *
+     * @param  array<string, mixed>  $callback
+     */
+    private function removeButtons(string $chatId, array $callback): void
+    {
+        if (! is_numeric(data_get($callback, 'message.message_id'))) {
+            return;
+        }
+        $this->call('editMessageReplyMarkup', [
+            'chat_id' => $chatId,
+            'message_id' => (int) data_get($callback, 'message.message_id'),
+            'reply_markup' => ['inline_keyboard' => []],
+        ]);
     }
 
     private function help(NotificationPreference $preferences, string $text): string
@@ -188,32 +225,9 @@ class TelegramBot
             return true;
         }
 
-        $username = is_string($from['username'] ?? null) ? mb_substr($from['username'], 0, 64) : null;
-        $name = trim(implode(' ', array_filter([
-            is_string($from['first_name'] ?? null) ? $from['first_name'] : null,
-            is_string($from['last_name'] ?? null) ? $from['last_name'] : null,
-        ])));
-        $preferences->update([
-            'telegram_chat_id' => $chatId,
-            'telegram_enabled' => true,
-            'telegram_link_token' => null,
-            'telegram_link_expires_at' => null,
-            'telegram_username' => $username,
-            'telegram_name' => $name !== '' ? mb_substr($name, 0, 128) : null,
-            'telegram_last_transaction_ids' => null,
-        ]);
+        $preferences->connectTelegram($chatId, $from);
 
-        // Told on the website too, so a link that someone else opened does not go unnoticed.
-        $account = $preferences->telegramAccountLabel() ?? 'a Telegram account';
-        Notification::query()->create([
-            'user_id' => $preferences->user_id,
-            'type' => 'security',
-            'title' => 'Telegram connected',
-            'message' => "Your Sansom alerts now go to {$account} on Telegram. If this was not you, disconnect it in Notifications.",
-            'data' => ['telegram_account' => $account],
-        ]);
-
-        $this->sendMessage($chatId, "✅ Sansom notifications are now connected to this Telegram chat.\n\n🟢 Money in\n🔴 Money out\n🔵 Transfer\n\n📝 You can also record spending here: send “coffee 2.5” or “កាហ្វេ 2.5”. Send /help for more.");
+        $this->sendMessage($chatId, self::CONNECTED_MESSAGE);
 
         return true;
     }
